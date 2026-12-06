@@ -1,0 +1,142 @@
+using System.IO;
+using VersionSpoof.App.Cli;
+using VersionSpoof.Core.Models;
+using VersionSpoof.Core.Services;
+using VersionSpoof.Tests.Fakes;
+using Xunit;
+
+namespace VersionSpoof.Tests.App;
+
+public sealed class CliRunnerTests
+{
+    private readonly FakeFileSystem _fileSystem = new();
+    private readonly InMemoryProfileRepository _repository = new();
+    private readonly FakeSpoofLauncher _launcher = new();
+    private readonly FakeVerificationService _verifier = new();
+    private readonly BuiltInPresetCatalog _presets = new();
+    private readonly CliArgumentParser _parser = new();
+
+    private (CliRunner Runner, StringWriter Out, StringWriter Err) CreateRunner(string language = "en")
+    {
+        var localization = TestPaths.CreateLocalization(language);
+        var validator = new ProfileValidator(_fileSystem);
+        var stdout = new StringWriter();
+        var stderr = new StringWriter();
+        var runner = new CliRunner(
+            _parser,
+            _presets,
+            _repository,
+            validator,
+            _launcher,
+            _verifier,
+            localization,
+            stdout,
+            stderr);
+        return (runner, stdout, stderr);
+    }
+
+    [Fact]
+    public void HelpPrintsLocalizedOutputAndReturnsZero()
+    {
+        var (runner, stdout, stderr) = CreateRunner("en");
+
+        var code = runner.Run(["--lang", "tr", "--help"]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("Kullanım:", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Contains("--list-presets", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Equal(string.Empty, stderr.ToString());
+    }
+
+    [Fact]
+    public void ListPresetsOutputsBuiltInPresets()
+    {
+        var (runner, stdout, _) = CreateRunner("en");
+
+        var code = runner.Run(["--list-presets"]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("win11_25h2", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Contains("winserver_2025", stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ListProfilesOutputsSavedProfiles()
+    {
+        _repository.SaveProfile(new SpoofProfile { Name = "DevProfile", Build = 26200 });
+        var (runner, stdout, _) = CreateRunner("en");
+
+        var code = runner.Run(["--list-profiles"]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("DevProfile", stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void UnknownOptionReturnsTwoWithLocalizedError()
+    {
+        var (runner, _, stderr) = CreateRunner("de");
+
+        var code = runner.Run(["--bogus"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("Unbekannte Option: --bogus", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaunchWithSavedProfileAndWaitReturnsExitCode()
+    {
+        _fileSystem.ExistingFiles.Add(@"C:\Apps\tool.exe");
+        _repository.SaveProfile(new SpoofProfile
+        {
+            Name = "ToolProfile",
+            PresetId = "win10_22h2",
+            Major = 10,
+            Build = 19045,
+            TargetPath = @"C:\Apps\tool.exe"
+        });
+        _launcher.LaunchResultToReturn = new LaunchResult
+        {
+            Success = true,
+            ProcessId = 777,
+            TargetArchitecture = 64,
+            ProcessExitCode = 42
+        };
+
+        var (runner, stdout, _) = CreateRunner("en");
+        var code = runner.Run(["--profile", "ToolProfile", "--wait"]);
+
+        Assert.Equal(42, code);
+        Assert.NotNull(_launcher.LastLaunchedProfile);
+        Assert.Equal(19045u, _launcher.LastLaunchedProfile.Build);
+        Assert.Contains("PID=777", stdout.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void MissingProfileReturnsTwo()
+    {
+        var (runner, _, stderr) = CreateRunner("en");
+
+        var code = runner.Run(["--profile", "DoesNotExist"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains("DoesNotExist", stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void VerificationTestReturnsZeroOnPassAndOneOnFailure()
+    {
+        var (runner, stdout, _) = CreateRunner("en");
+        Assert.Equal(0, runner.Run(["--test"]));
+        Assert.Contains("2 passed", stdout.ToString(), StringComparison.Ordinal);
+
+        _verifier.ReportToReturn = new ProbeReport
+        {
+            Success = false,
+            Checks = [new ProbeCheckItem("PEB", "10.0.26200", "10.0.19045", false)]
+        };
+
+        var (runner2, _, _) = CreateRunner("en");
+        Assert.Equal(1, runner2.Run(["--test"]));
+    }
+}
