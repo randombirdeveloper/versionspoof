@@ -1,6 +1,7 @@
 using System.Collections.Specialized;
 using System.Windows;
 using System.Windows.Media;
+using System.Windows.Threading;
 using VersionSpoof.App.Services;
 using VersionSpoof.App.ViewModels;
 using VersionSpoof.Core.Models;
@@ -11,6 +12,7 @@ public partial class MainWindow : Window
 {
     private readonly IThemeService _themeService;
     private readonly IWindowChromeService _windowChromeService;
+    private bool _scrollPending;
 
     public MainWindow(
         MainViewModel viewModel,
@@ -50,10 +52,20 @@ public partial class MainWindow : Window
 
     private void OnLogEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        if (e.Action == NotifyCollectionChangedAction.Add && DiagnosticsListBox.Items.Count > 0)
+        if (e.Action != NotifyCollectionChangedAction.Add || _scrollPending)
         {
-            DiagnosticsListBox.ScrollIntoView(DiagnosticsListBox.Items[^1]);
+            return;
         }
+
+        _scrollPending = true;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+        {
+            _scrollPending = false;
+            if (DiagnosticsListBox.Items.Count > 0)
+            {
+                DiagnosticsListBox.ScrollIntoView(DiagnosticsListBox.Items[^1]);
+            }
+        });
     }
 
     private void OnTargetCardDragOver(object sender, DragEventArgs e)

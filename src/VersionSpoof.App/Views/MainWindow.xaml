@@ -3,10 +3,10 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VersionSpoof.App.Controls"
         Title="{Binding Loc[App_Title]}"
-        Width="860"
-        Height="640"
+        Width="880"
+        Height="740"
         MinWidth="740"
-        MinHeight="520"
+        MinHeight="560"
         WindowStartupLocation="CenterScreen"
         UseLayoutRounding="True"
         SnapsToDevicePixels="True"
@@ -375,303 +375,310 @@
                         </Border>
 
                         <StackPanel Visibility="{Binding IsDetailedEditOpen, Converter={StaticResource BoolToVis}}"
-                                    Margin="0,16,0,0">
-                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+                                    Margin="0,12,0,0">
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,12" />
 
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,12">
                                 <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto" />
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           Text="{Binding Loc[Button_DetailedEdit]}"
-                                           Style="{StaticResource SectionTitleStyle}"
-                                           FontSize="12.5"
-                                           VerticalAlignment="Center" />
-                                <Button Grid.Column="1"
-                                        Style="{StaticResource SmallPillButtonStyle}"
-                                        Content="{Binding Loc[Button_ResetPreset]}"
-                                        Command="{Binding ResetPresetCommand}" />
-                            </Grid>
 
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="1.2*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="1.2*" />
-                                </Grid.ColumnDefinitions>
+                                <Border Grid.Column="0"
+                                        Background="{DynamicResource BgSegmentBarBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="3">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Button Content="{Binding Loc[Tab_Version]}"
+                                                Style="{StaticResource ScopeSegmentButtonStyle}"
+                                                Padding="11,4.5"
+                                                FontSize="11.5"
+                                                Tag="{Binding IsVersionTabSelected}"
+                                                Command="{Binding SelectDetailedTabCommand}"
+                                                CommandParameter="0" />
+                                        <Button Content="{Binding Loc[Tab_Layers]}"
+                                                Style="{StaticResource ScopeSegmentButtonStyle}"
+                                                Padding="11,4.5"
+                                                FontSize="11.5"
+                                                Tag="{Binding IsLayersTabSelected}"
+                                                Command="{Binding SelectDetailedTabCommand}"
+                                                CommandParameter="1" />
+                                        <Button Content="{Binding Loc[Tab_ProfilesCli]}"
+                                                Style="{StaticResource ScopeSegmentButtonStyle}"
+                                                Padding="11,4.5"
+                                                FontSize="11.5"
+                                                Tag="{Binding IsProfilesTabSelected}"
+                                                Command="{Binding SelectDetailedTabCommand}"
+                                                CommandParameter="2" />
+                                    </StackPanel>
+                                </Border>
 
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="{Binding Loc[Field_Major]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding MajorText, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="{Binding Loc[Field_Minor]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding MinorText, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="4">
-                                    <TextBlock Text="{Binding Loc[Field_Build]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding BuildText, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="6">
-                                    <TextBlock Text="{Binding Loc[Field_Revision]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding RevisionText, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="0.7*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="1.3*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="{Binding Loc[Field_ServicePack]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding ServicePackText, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="{Binding Loc[Field_DeviceFamily]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
-                                              ItemsSource="{Binding DeviceFamilies}"
-                                              SelectedItem="{Binding SelectedDeviceFamily}"
-                                              DisplayMemberPath="DisplayName" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="4">
-                                    <TextBlock Text="{Binding Loc[Field_DisplayVersion]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding DisplayVersion, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="6">
-                                    <TextBlock Text="{Binding Loc[Field_ReleaseId]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding ReleaseId, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="1.3*" />
-                                    <ColumnDefinition Width="10" />
-                                    <ColumnDefinition Width="0.7*" />
-                                </Grid.ColumnDefinitions>
-
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="{Binding Loc[Field_ProductName]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding ProductName, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-
-                                <StackPanel Grid.Column="2">
-                                    <TextBlock Text="{Binding Loc[Field_EditionId]}" Style="{StaticResource FieldLabelStyle}" />
-                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                             Text="{Binding EditionId, UpdateSourceTrigger=PropertyChanged}" />
-                                </StackPanel>
-                            </Grid>
-
-                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           Text="{Binding Loc[Section_SpoofLayers]}"
-                                           Style="{StaticResource SectionTitleStyle}"
-                                           FontSize="12.5"
-                                           VerticalAlignment="Center" />
-                                <StackPanel Grid.Column="1" Orientation="Horizontal">
-                                    <Button Margin="0,0,5,0"
-                                            Style="{StaticResource SmallPillButtonStyle}"
-                                            Content="{Binding Loc[Button_AllLayers]}"
-                                            Command="{Binding EnableAllLayersCommand}" />
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
                                     <Button Style="{StaticResource SmallPillButtonStyle}"
-                                            Content="{Binding Loc[Button_MinimalLayers]}"
-                                            Command="{Binding EnableMinimalLayersCommand}" />
+                                            Content="{Binding Loc[Button_ResetPreset]}"
+                                            Visibility="{Binding IsVersionTabSelected, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding ResetPresetCommand}" />
+                                    <StackPanel Orientation="Horizontal"
+                                                Visibility="{Binding IsLayersTabSelected, Converter={StaticResource BoolToVis}}">
+                                        <Button Margin="0,0,5,0"
+                                                Style="{StaticResource SmallPillButtonStyle}"
+                                                Content="{Binding Loc[Button_AllLayers]}"
+                                                Command="{Binding EnableAllLayersCommand}" />
+                                        <Button Style="{StaticResource SmallPillButtonStyle}"
+                                                Content="{Binding Loc[Button_MinimalLayers]}"
+                                                Command="{Binding EnableMinimalLayersCommand}" />
+                                    </StackPanel>
+                                    <Button Style="{StaticResource SmallPillButtonStyle}"
+                                            Content="{Binding Loc[Button_CopyCli]}"
+                                            Visibility="{Binding IsProfilesTabSelected, Converter={StaticResource BoolToVis}}"
+                                            Command="{Binding CopyCliCommand}" />
                                 </StackPanel>
                             </Grid>
 
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="18" />
-                                    <ColumnDefinition Width="*" />
-                                </Grid.ColumnDefinitions>
+                            <StackPanel Visibility="{Binding IsVersionTabSelected, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="1.2*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="1.2*" />
+                                    </Grid.ColumnDefinitions>
 
-                                <StackPanel Grid.Column="0">
-                                    <Grid Margin="0,0,0,9">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofPeb]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofPebDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofPeb}" />
-                                    </Grid>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Loc[Field_Major]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding MajorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
 
-                                    <Grid Margin="0,0,0,9">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFiles]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFilesDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofSystemFiles}" />
-                                    </Grid>
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{Binding Loc[Field_Minor]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding MinorText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
 
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofRegistry]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofRegistryDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofRegistry}" />
-                                    </Grid>
-                                </StackPanel>
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="{Binding Loc[Field_Build]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding BuildText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
 
-                                <StackPanel Grid.Column="2">
-                                    <Grid Margin="0,0,0,9">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofBranding]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_SpoofBrandingDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofBranding}" />
-                                    </Grid>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="{Binding Loc[Field_Revision]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding RevisionText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
 
-                                    <Grid Margin="0,0,0,9">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_PropagateToChildren]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_PropagateToChildrenDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding PropagateToChildren}" />
-                                    </Grid>
+                                <Grid Margin="0,0,0,8">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="0.7*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="1.3*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
 
-                                    <Grid>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" />
-                                            <ColumnDefinition Width="Auto" />
-                                        </Grid.ColumnDefinitions>
-                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
-                                            <TextBlock Text="{Binding Loc[Toggle_WaitForExit]}" FontSize="12" FontWeight="Medium" />
-                                            <TextBlock Text="{Binding Loc[Toggle_WaitForExitDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                        </StackPanel>
-                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding WaitForExit}" />
-                                    </Grid>
-                                </StackPanel>
-                            </Grid>
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Loc[Field_ServicePack]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding ServicePackText, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
 
-                            <TextBlock Text="{Binding Loc[Field_ExtraSystemFiles]}" Style="{StaticResource FieldLabelStyle}" />
-                            <TextBox Style="{StaticResource ModernTextBoxStyle}"
-                                     controls:WatermarkHelper.Placeholder="{Binding Loc[Field_ExtraSystemFilesPlaceholder]}"
-                                     Text="{Binding ExtraSystemFiles, UpdateSourceTrigger=PropertyChanged}"
-                                     Margin="0,0,0,14" />
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{Binding Loc[Field_DeviceFamily]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                                  ItemsSource="{Binding DeviceFamilies}"
+                                                  SelectedItem="{Binding SelectedDeviceFamily}"
+                                                  DisplayMemberPath="DisplayName" />
+                                    </StackPanel>
 
-                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+                                    <StackPanel Grid.Column="4">
+                                        <TextBlock Text="{Binding Loc[Field_DisplayVersion]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding DisplayVersion, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
 
-                            <TextBlock Text="{Binding Loc[Section_Profiles]}"
-                                       Style="{StaticResource SectionTitleStyle}"
-                                       FontSize="12.5"
-                                       Margin="0,0,0,8" />
-                            <Grid Margin="0,0,0,14">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="8" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <ComboBox Grid.Column="0"
-                                          Style="{StaticResource ModernComboBoxStyle}"
-                                          ItemsSource="{Binding SavedProfiles}"
-                                          SelectedItem="{Binding SelectedSavedProfile}"
-                                          DisplayMemberPath="Name" />
-                                <TextBox Grid.Column="2"
-                                         Style="{StaticResource ModernTextBoxStyle}"
-                                         controls:WatermarkHelper.Placeholder="{Binding Loc[Header_ProfilePlaceholder]}"
-                                         Text="{Binding ProfileNameInput, UpdateSourceTrigger=PropertyChanged}" />
-                                <StackPanel Grid.Column="4" Orientation="Horizontal">
-                                    <Button Margin="0,0,5,0"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding Loc[Header_SaveProfile]}"
-                                            Command="{Binding SaveProfileCommand}" />
-                                    <Button Margin="0,0,5,0"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding Loc[Header_ImportProfile]}"
-                                            Command="{Binding ImportProfileCommand}" />
-                                    <Button Margin="0,0,5,0"
-                                            Style="{StaticResource SecondaryButtonStyle}"
-                                            Content="{Binding Loc[Header_ExportProfile]}"
-                                            Command="{Binding ExportProfileCommand}" />
-                                    <Button Style="{StaticResource DangerButtonStyle}"
-                                            Content="{Binding Loc[Header_DeleteProfile]}"
-                                            Command="{Binding DeleteProfileCommand}" />
-                                </StackPanel>
-                            </Grid>
+                                    <StackPanel Grid.Column="6">
+                                        <TextBlock Text="{Binding Loc[Field_ReleaseId]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding ReleaseId, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
 
-                            <Grid Margin="0,0,0,6">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           Text="{Binding Loc[Section_CliPreview]}"
-                                           Style="{StaticResource SectionTitleStyle}"
-                                           FontSize="12.5"
-                                           VerticalAlignment="Center" />
-                                <Button Grid.Column="1"
-                                        Style="{StaticResource SmallPillButtonStyle}"
-                                        Content="{Binding Loc[Button_CopyCli]}"
-                                        Command="{Binding CopyCliCommand}" />
-                            </Grid>
-                            <Border Background="{DynamicResource BgConsoleBrush}"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="10,8">
-                                <TextBox Background="Transparent"
-                                         Foreground="{DynamicResource AccentSoftTextBrush}"
-                                         BorderThickness="0"
-                                         IsReadOnly="True"
-                                         TextWrapping="Wrap"
-                                         FontFamily="Cascadia Mono, Consolas, Courier New"
-                                         FontSize="11.5"
-                                         Text="{Binding CliPreview, Mode=OneWay}" />
-                            </Border>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="1.3*" />
+                                        <ColumnDefinition Width="10" />
+                                        <ColumnDefinition Width="0.7*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <TextBlock Text="{Binding Loc[Field_ProductName]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding ProductName, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <TextBlock Text="{Binding Loc[Field_EditionId]}" Style="{StaticResource FieldLabelStyle}" />
+                                        <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding EditionId, UpdateSourceTrigger=PropertyChanged}" />
+                                    </StackPanel>
+                                </Grid>
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsLayersTabSelected, Converter={StaticResource BoolToVis}}">
+                                <Grid Margin="0,0,0,10">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="18" />
+                                        <ColumnDefinition Width="*" />
+                                    </Grid.ColumnDefinitions>
+
+                                    <StackPanel Grid.Column="0">
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofPeb]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofPebDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofPeb}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFiles]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFilesDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofSystemFiles}" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofRegistry]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofRegistryDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofRegistry}" />
+                                        </Grid>
+                                    </StackPanel>
+
+                                    <StackPanel Grid.Column="2">
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofBranding]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_SpoofBrandingDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofBranding}" />
+                                        </Grid>
+
+                                        <Grid Margin="0,0,0,8">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_PropagateToChildren]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_PropagateToChildrenDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding PropagateToChildren}" />
+                                        </Grid>
+
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+                                            <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                                <TextBlock Text="{Binding Loc[Toggle_WaitForExit]}" FontSize="12" FontWeight="Medium" />
+                                                <TextBlock Text="{Binding Loc[Toggle_WaitForExitDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                            </StackPanel>
+                                            <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding WaitForExit}" />
+                                        </Grid>
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Loc[Field_ExtraSystemFiles]}" Style="{StaticResource FieldLabelStyle}" />
+                                <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                         controls:WatermarkHelper.Placeholder="{Binding Loc[Field_ExtraSystemFilesPlaceholder]}"
+                                         Text="{Binding ExtraSystemFiles, UpdateSourceTrigger=PropertyChanged}" />
+                            </StackPanel>
+
+                            <StackPanel Visibility="{Binding IsProfilesTabSelected, Converter={StaticResource BoolToVis}}">
+                                <TextBlock Text="{Binding Loc[Section_Profiles]}" Style="{StaticResource FieldLabelStyle}" />
+                                <Grid Margin="0,0,0,12">
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="*" />
+                                        <ColumnDefinition Width="8" />
+                                        <ColumnDefinition Width="Auto" />
+                                    </Grid.ColumnDefinitions>
+                                    <ComboBox Grid.Column="0"
+                                              Style="{StaticResource ModernComboBoxStyle}"
+                                              ItemsSource="{Binding SavedProfiles}"
+                                              SelectedItem="{Binding SelectedSavedProfile}"
+                                              DisplayMemberPath="Name" />
+                                    <TextBox Grid.Column="2"
+                                             Style="{StaticResource ModernTextBoxStyle}"
+                                             controls:WatermarkHelper.Placeholder="{Binding Loc[Header_ProfilePlaceholder]}"
+                                             Text="{Binding ProfileNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                                    <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                        <Button Margin="0,0,5,0"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="{Binding Loc[Header_SaveProfile]}"
+                                                Command="{Binding SaveProfileCommand}" />
+                                        <Button Margin="0,0,5,0"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="{Binding Loc[Header_ImportProfile]}"
+                                                Command="{Binding ImportProfileCommand}" />
+                                        <Button Margin="0,0,5,0"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="{Binding Loc[Header_ExportProfile]}"
+                                                Command="{Binding ExportProfileCommand}" />
+                                        <Button Style="{StaticResource DangerButtonStyle}"
+                                                Content="{Binding Loc[Header_DeleteProfile]}"
+                                                Command="{Binding DeleteProfileCommand}" />
+                                    </StackPanel>
+                                </Grid>
+
+                                <TextBlock Text="{Binding Loc[Section_CliPreview]}" Style="{StaticResource FieldLabelStyle}" />
+                                <Border Background="{DynamicResource BgConsoleBrush}"
+                                        BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                        BorderThickness="1"
+                                        CornerRadius="8"
+                                        Padding="10,8">
+                                    <TextBox Background="Transparent"
+                                             Foreground="{DynamicResource AccentSoftTextBrush}"
+                                             BorderThickness="0"
+                                             IsReadOnly="True"
+                                             TextWrapping="Wrap"
+                                             FontFamily="Cascadia Mono, Consolas, Courier New"
+                                             FontSize="11.5"
+                                             Text="{Binding CliPreview, Mode=OneWay}" />
+                                </Border>
+                            </StackPanel>
                         </StackPanel>
                     </StackPanel>
                 </Border>
@@ -685,14 +692,19 @@
                                    Margin="0,0,0,10" />
 
                         <ItemsControl ItemsSource="{Binding VerificationChecks}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate>
+                                    <UniformGrid Columns="2" />
+                                </ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
                                     <Border Background="{DynamicResource BgInputBrush}"
                                             BorderBrush="{DynamicResource BorderSubtleBrush}"
                                             BorderThickness="1"
                                             CornerRadius="7"
-                                            Padding="9,6"
-                                            Margin="0,0,0,5">
+                                            Padding="8,5"
+                                            Margin="0,0,6,5">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="Auto" />

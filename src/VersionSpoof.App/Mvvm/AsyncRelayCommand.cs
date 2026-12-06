@@ -2,21 +2,16 @@ using System.Windows.Input;
 
 namespace VersionSpoof.App.Mvvm;
 
-public sealed class AsyncRelayCommand : ICommand
+public sealed class AsyncRelayCommand(
+    Func<Task> executeAsync,
+    Func<bool>? canExecute = null,
+    Action<Exception>? onError = null) : ICommand
 {
-    private readonly Func<Task> _executeAsync;
-    private readonly Func<bool>? _canExecute;
     private bool _isRunning;
-
-    public AsyncRelayCommand(Func<Task> executeAsync, Func<bool>? canExecute = null)
-    {
-        _executeAsync = executeAsync;
-        _canExecute = canExecute;
-    }
 
     public event EventHandler? CanExecuteChanged;
 
-    public bool CanExecute(object? parameter) => !_isRunning && (_canExecute?.Invoke() ?? true);
+    public bool CanExecute(object? parameter) => !_isRunning && (canExecute?.Invoke() ?? true);
 
     public async void Execute(object? parameter)
     {
@@ -29,7 +24,11 @@ public sealed class AsyncRelayCommand : ICommand
         RaiseCanExecuteChanged();
         try
         {
-            await _executeAsync();
+            await executeAsync();
+        }
+        catch (Exception ex) when (onError is not null)
+        {
+            onError(ex);
         }
         finally
         {

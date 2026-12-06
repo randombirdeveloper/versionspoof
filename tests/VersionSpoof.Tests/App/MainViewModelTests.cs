@@ -89,6 +89,51 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void DetailedEditTabsSwitchCleanlyAndIgnoreInvalidIndex()
+    {
+        var vm = CreateViewModel("en");
+        Assert.True(vm.IsVersionTabSelected);
+
+        vm.SelectDetailedTabCommand.Execute("1");
+        Assert.True(vm.IsLayersTabSelected);
+        Assert.False(vm.IsVersionTabSelected);
+
+        vm.SelectDetailedTabCommand.Execute("2");
+        Assert.True(vm.IsProfilesTabSelected);
+        Assert.False(vm.IsLayersTabSelected);
+
+        vm.SelectDetailedTabCommand.Execute("99");
+        Assert.True(vm.IsProfilesTabSelected);
+    }
+
+    [Fact]
+    public async Task VerifyCommandHandlesRapidMultiLayerBatchSafely()
+    {
+        _verifier.ReportToReturn = new ProbeReport
+        {
+            Success = true,
+            Checks =
+            [
+                new ProbeCheckItem("L1", "1", "1", true),
+                new ProbeCheckItem("L2", "2", "2", true),
+                new ProbeCheckItem("L3", "3", "3", true),
+                new ProbeCheckItem("L4", "4", "4", true),
+                new ProbeCheckItem("L5", "5", "5", true),
+                new ProbeCheckItem("L6", "6", "6", true),
+                new ProbeCheckItem("L7", "7", "7", true)
+            ]
+        };
+
+        var vm = CreateViewModel("tr");
+        vm.VerifyCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.Equal(7, vm.VerificationChecks.Count);
+        Assert.True(vm.LogEntries.Count >= 9);
+        Assert.Equal("Success", vm.StatusKind);
+    }
+
+    [Fact]
     public async Task LaunchInAllApplicationsModeSucceedsWithoutTargetPath()
     {
         var vm = CreateViewModel("en");

@@ -26,6 +26,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _suppressPresetSync;
     private bool _isBusy;
     private bool _isDetailedEditOpen;
+    private int _activeDetailedTab;
     private TargetScope _targetScope = TargetScope.AllApplications;
     private string _statusText = string.Empty;
     private string _statusKind = "Ready";
@@ -118,8 +119,8 @@ public sealed class MainViewModel : ObservableObject
         VerificationChecks = [];
         LogEntries = [];
 
-        LaunchCommand = new AsyncRelayCommand(ExecuteLaunchAsync, () => !IsBusy);
-        VerifyCommand = new AsyncRelayCommand(ExecuteVerifyAsync, () => !IsBusy);
+        LaunchCommand = new AsyncRelayCommand(ExecuteLaunchAsync, () => !IsBusy, HandleUnexpectedCommandError);
+        VerifyCommand = new AsyncRelayCommand(ExecuteVerifyAsync, () => !IsBusy, HandleUnexpectedCommandError);
         ClearLogCommand = new RelayCommand(ExecuteClearLog);
         SaveProfileCommand = new RelayCommand(ExecuteSaveProfile);
         DeleteProfileCommand = new RelayCommand(ExecuteDeleteProfile, () => SelectedSavedProfile is not null);
@@ -134,6 +135,7 @@ public sealed class MainViewModel : ObservableObject
         EnableMinimalLayersCommand = new RelayCommand(ExecuteEnableMinimalLayers);
         ResetPresetCommand = new RelayCommand(ExecuteResetPreset);
         ToggleDetailedEditCommand = new RelayCommand(ExecuteToggleDetailedEdit);
+        SelectDetailedTabCommand = new RelayCommand<string>(ExecuteSelectDetailedTab);
         SelectAllApplicationsScopeCommand = new RelayCommand(() => TargetScope = TargetScope.AllApplications);
         SelectSpecificApplicationScopeCommand = new RelayCommand(() => TargetScope = TargetScope.SpecificApplication);
 
@@ -190,6 +192,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand EnableMinimalLayersCommand { get; }
     public RelayCommand ResetPresetCommand { get; }
     public RelayCommand ToggleDetailedEditCommand { get; }
+    public RelayCommand<string> SelectDetailedTabCommand { get; }
     public RelayCommand SelectAllApplicationsScopeCommand { get; }
     public RelayCommand SelectSpecificApplicationScopeCommand { get; }
 
@@ -235,6 +238,24 @@ public sealed class MainViewModel : ObservableObject
 
     public string DetailedEditButtonLabel => _localization.GetString(
         IsDetailedEditOpen ? "Button_HideDetails" : "Button_DetailedEdit");
+
+    public int ActiveDetailedTab
+    {
+        get => _activeDetailedTab;
+        set
+        {
+            if (SetProperty(ref _activeDetailedTab, value))
+            {
+                OnPropertyChanged(nameof(IsVersionTabSelected));
+                OnPropertyChanged(nameof(IsLayersTabSelected));
+                OnPropertyChanged(nameof(IsProfilesTabSelected));
+            }
+        }
+    }
+
+    public bool IsVersionTabSelected => _activeDetailedTab == 0;
+    public bool IsLayersTabSelected => _activeDetailedTab == 1;
+    public bool IsProfilesTabSelected => _activeDetailedTab == 2;
 
     public string ActiveVersionSummary
     {
@@ -1069,6 +1090,22 @@ public sealed class MainViewModel : ObservableObject
     private void ExecuteToggleDetailedEdit()
     {
         IsDetailedEditOpen = !IsDetailedEditOpen;
+    }
+
+    private void ExecuteSelectDetailedTab(string? tabIndex)
+    {
+        if (int.TryParse(tabIndex, NumberStyles.None, CultureInfo.InvariantCulture, out var index) &&
+            index is >= 0 and <= 2)
+        {
+            ActiveDetailedTab = index;
+        }
+    }
+
+    private void HandleUnexpectedCommandError(Exception ex)
+    {
+        _diagnosticsLog.Log(DiagnosticSeverity.Error, ex.Message);
+        StatusKind = "Error";
+        StatusText = ex.Message;
     }
 
     private void ExecuteClearLog()
