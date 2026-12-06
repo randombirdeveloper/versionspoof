@@ -1,0 +1,555 @@
+<Window x:Class="VersionSpoof.App.Views.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Loc[App_Title]}"
+        Width="1120"
+        Height="780"
+        MinWidth="920"
+        MinHeight="660"
+        WindowStartupLocation="CenterScreen"
+        Background="{StaticResource BgCanvasBrush}"
+        Foreground="{StaticResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI, sans-serif">
+
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+
+        <Border Grid.Row="0"
+                Background="#12161F"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,0,0,1"
+                Padding="20,14">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Border Width="36"
+                            Height="36"
+                            CornerRadius="9"
+                            Background="#1B2B4B"
+                            BorderBrush="#3B82F6"
+                            BorderThickness="1"
+                            Margin="0,0,12,0">
+                        <TextBlock Text="VS"
+                                   Foreground="#60A5FA"
+                                   FontWeight="Bold"
+                                   FontSize="14"
+                                   HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" />
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Loc[App_Title]}"
+                                       FontSize="17"
+                                       FontWeight="Bold"
+                                       Foreground="{StaticResource TextPrimaryBrush}" />
+                            <Border Margin="10,0,0,0"
+                                    Padding="8,2"
+                                    CornerRadius="10"
+                                    Background="#182234"
+                                    BorderBrush="#2C3C57"
+                                    BorderThickness="1"
+                                    VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{Binding Loc[Header_HostOs]}"
+                                               FontSize="11"
+                                               Foreground="{StaticResource TextSecondaryBrush}"
+                                               Margin="0,0,5,0" />
+                                    <TextBlock Text="{Binding HostOsVersion}"
+                                               FontSize="11"
+                                               FontWeight="SemiBold"
+                                               Foreground="#93C5FD"
+                                               FontFamily="Cascadia Mono, Consolas" />
+                                </StackPanel>
+                            </Border>
+                        </StackPanel>
+                        <TextBlock Text="{Binding Loc[App_Subtitle]}"
+                                   FontSize="11.5"
+                                   Foreground="{StaticResource TextMutedBrush}"
+                                   Margin="0,1,0,0" />
+                    </StackPanel>
+                </StackPanel>
+
+                <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <ComboBox Width="150"
+                              Margin="0,0,8,0"
+                              Style="{StaticResource ModernComboBoxStyle}"
+                              ItemsSource="{Binding SavedProfiles}"
+                              SelectedItem="{Binding SelectedSavedProfile}"
+                              DisplayMemberPath="Name" />
+                    <TextBox Width="135"
+                             Margin="0,0,8,0"
+                             Style="{StaticResource ModernTextBoxStyle}"
+                             Text="{Binding ProfileNameInput, UpdateSourceTrigger=PropertyChanged}"
+                             ToolTip="{Binding Loc[Header_ProfilePlaceholder]}" />
+                    <Button Margin="0,0,6,0"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Content="{Binding Loc[Header_SaveProfile]}"
+                            Command="{Binding SaveProfileCommand}" />
+                    <Button Margin="0,0,14,0"
+                            Style="{StaticResource DangerButtonStyle}"
+                            Content="{Binding Loc[Header_DeleteProfile]}"
+                            Command="{Binding DeleteProfileCommand}" />
+
+                    <Border Background="#0D1117"
+                            BorderBrush="{StaticResource BorderSubtleBrush}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Padding="3">
+                        <StackPanel Orientation="Horizontal">
+                            <Button Content="TR"
+                                    Style="{StaticResource LangSegmentButtonStyle}"
+                                    Tag="{Binding IsTurkish}"
+                                    Command="{Binding SelectLanguageCommand}"
+                                    CommandParameter="tr" />
+                            <Button Content="EN"
+                                    Style="{StaticResource LangSegmentButtonStyle}"
+                                    Tag="{Binding IsEnglish}"
+                                    Command="{Binding SelectLanguageCommand}"
+                                    CommandParameter="en" />
+                            <Button Content="DE"
+                                    Style="{StaticResource LangSegmentButtonStyle}"
+                                    Tag="{Binding IsGerman}"
+                                    Command="{Binding SelectLanguageCommand}"
+                                    CommandParameter="de" />
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+            </Grid>
+        </Border>
+
+        <ScrollViewer Grid.Row="1"
+                      VerticalScrollBarVisibility="Auto"
+                      HorizontalScrollBarVisibility="Disabled"
+                      Padding="20,16">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="1.12*" />
+                    <ColumnDefinition Width="16" />
+                    <ColumnDefinition Width="0.88*" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0">
+                    <Border x:Name="TargetDropCard"
+                            Style="{StaticResource CardBorderStyle}"
+                            AllowDrop="True"
+                            PreviewDragOver="OnTargetCardDragOver"
+                            DragLeave="OnTargetCardDragLeave"
+                            Drop="OnTargetCardDrop"
+                            Margin="0,0,0,14">
+                        <StackPanel>
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Loc[Section_Target]}"
+                                               Style="{StaticResource SectionTitleStyle}" />
+                                    <TextBlock Text="{Binding Loc[Section_TargetHint]}"
+                                               Style="{StaticResource MutedHintStyle}"
+                                               Margin="0,2,0,0" />
+                                </StackPanel>
+
+                                <Border Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        CornerRadius="10"
+                                        Padding="10,4"
+                                        BorderThickness="1">
+                                    <Border.Style>
+                                        <Style TargetType="Border">
+                                            <Setter Property="Background" Value="#1E2430" />
+                                            <Setter Property="BorderBrush" Value="#323D52" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TargetArchCode}" Value="64">
+                                                    <Setter Property="Background" Value="#122B24" />
+                                                    <Setter Property="BorderBrush" Value="#10B981" />
+                                                </DataTrigger>
+                                                <DataTrigger Binding="{Binding TargetArchCode}" Value="32">
+                                                    <Setter Property="Background" Value="#2E2312" />
+                                                    <Setter Property="BorderBrush" Value="#F59E0B" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </Border.Style>
+                                    <TextBlock Text="{Binding TargetArchLabel}"
+                                               FontSize="11.5"
+                                               FontWeight="SemiBold"
+                                               FontFamily="Cascadia Mono, Consolas">
+                                        <TextBlock.Style>
+                                            <Style TargetType="TextBlock">
+                                                <Setter Property="Foreground" Value="{StaticResource TextSecondaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding TargetArchCode}" Value="64">
+                                                        <Setter Property="Foreground" Value="#34D399" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding TargetArchCode}" Value="32">
+                                                        <Setter Property="Foreground" Value="#FBBF24" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBlock.Style>
+                                    </TextBlock>
+                                </Border>
+                            </Grid>
+
+                            <TextBlock Text="{Binding Loc[Field_TargetPath]}" Style="{StaticResource FieldLabelStyle}" />
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBox Grid.Column="0"
+                                         Style="{StaticResource ModernTextBoxStyle}"
+                                         Text="{Binding TargetPath, UpdateSourceTrigger=PropertyChanged}" />
+                                <Button Grid.Column="2"
+                                        Style="{StaticResource SecondaryButtonStyle}"
+                                        Content="{Binding Loc[Button_Browse]}"
+                                        Click="OnBrowseTargetClick" />
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="12" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Loc[Field_Arguments]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding Arguments, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding Loc[Field_WorkingDirectory]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="6" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBox Grid.Column="0"
+                                                 Style="{StaticResource ModernTextBoxStyle}"
+                                                 Text="{Binding WorkingDirectory, UpdateSourceTrigger=PropertyChanged}" />
+                                        <Button Grid.Column="2"
+                                                Style="{StaticResource SecondaryButtonStyle}"
+                                                Content="..."
+                                                Padding="10,7"
+                                                Click="OnBrowseWorkDirClick" />
+                                    </Grid>
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Style="{StaticResource CardBorderStyle}">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Loc[Section_OsIdentity]}"
+                                       Style="{StaticResource SectionTitleStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <TextBlock Text="{Binding Loc[Field_Preset]}" Style="{StaticResource FieldLabelStyle}" />
+                            <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                      ItemsSource="{Binding Presets}"
+                                      SelectedItem="{Binding SelectedPreset}"
+                                      DisplayMemberPath="DisplayName" />
+                            <TextBlock Text="{Binding SelectedPresetDescription}"
+                                       Style="{StaticResource MutedHintStyle}"
+                                       Margin="0,4,0,12" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="1.2*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="1.2*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Loc[Field_Major]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding MajorText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding Loc[Field_Minor]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding MinorText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="{Binding Loc[Field_Build]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding BuildText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="6">
+                                    <TextBlock Text="{Binding Loc[Field_Revision]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding RevisionText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="0.7*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="1.3*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Loc[Field_ServicePack]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding ServicePackText, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding Loc[Field_DeviceFamily]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                              ItemsSource="{Binding DeviceFamilies}"
+                                              SelectedItem="{Binding SelectedDeviceFamily}"
+                                              DisplayMemberPath="DisplayName" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="4">
+                                    <TextBlock Text="{Binding Loc[Field_DisplayVersion]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding DisplayVersion, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="6">
+                                    <TextBlock Text="{Binding Loc[Field_ReleaseId]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding ReleaseId, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="1.3*" />
+                                    <ColumnDefinition Width="10" />
+                                    <ColumnDefinition Width="0.7*" />
+                                </Grid.ColumnDefinitions>
+
+                                <StackPanel Grid.Column="0">
+                                    <TextBlock Text="{Binding Loc[Field_ProductName]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding ProductName, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+
+                                <StackPanel Grid.Column="2">
+                                    <TextBlock Text="{Binding Loc[Field_EditionId]}" Style="{StaticResource FieldLabelStyle}" />
+                                    <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                             Text="{Binding EditionId, UpdateSourceTrigger=PropertyChanged}" />
+                                </StackPanel>
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+                </StackPanel>
+
+                <Grid Grid.Column="2">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="*" />
+                    </Grid.RowDefinitions>
+
+                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Loc[Section_SpoofLayers]}"
+                                       Style="{StaticResource SectionTitleStyle}"
+                                       Margin="0,0,0,12" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofPeb]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofPebDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofPeb}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFiles]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFilesDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofSystemFiles}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofRegistry]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofRegistryDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofRegistry}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofBranding]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_SpoofBrandingDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofBranding}" />
+                            </Grid>
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_PropagateToChildren]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_PropagateToChildrenDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding PropagateToChildren}" />
+                            </Grid>
+
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                    <TextBlock Text="{Binding Loc[Toggle_WaitForExit]}" FontSize="12.5" FontWeight="Medium" />
+                                    <TextBlock Text="{Binding Loc[Toggle_WaitForExitDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                </StackPanel>
+                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding WaitForExit}" />
+                            </Grid>
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                        <StackPanel>
+                            <TextBlock Text="{Binding Loc[Section_Advanced]}"
+                                       Style="{StaticResource SectionTitleStyle}"
+                                       Margin="0,0,0,10" />
+                            <TextBlock Text="{Binding Loc[Field_ExtraSystemFiles]}" Style="{StaticResource FieldLabelStyle}" />
+                            <TextBox Style="{StaticResource ModernTextBoxStyle}"
+                                     Text="{Binding ExtraSystemFiles, UpdateSourceTrigger=PropertyChanged}" />
+                        </StackPanel>
+                    </Border>
+
+                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" MinHeight="185">
+                        <Grid>
+                            <Grid.RowDefinitions>
+                                <RowDefinition Height="Auto" />
+                                <RowDefinition Height="*" />
+                            </Grid.RowDefinitions>
+
+                            <TextBlock Grid.Row="0"
+                                       Text="{Binding Loc[Section_Diagnostics]}"
+                                       Style="{StaticResource SectionTitleStyle}"
+                                       Margin="0,0,0,10" />
+
+                            <Border Grid.Row="1"
+                                    Background="{StaticResource BgConsoleBrush}"
+                                    BorderBrush="#1F2937"
+                                    BorderThickness="1"
+                                    CornerRadius="8"
+                                    Padding="10">
+                                <TextBox x:Name="DiagnosticsTextBox"
+                                         Background="Transparent"
+                                         Foreground="#CBD5E1"
+                                         BorderThickness="0"
+                                         IsReadOnly="True"
+                                         TextWrapping="Wrap"
+                                         VerticalScrollBarVisibility="Auto"
+                                         FontFamily="Cascadia Mono, Consolas, Courier New"
+                                         FontSize="11.5"
+                                         Text="{Binding DiagnosticsLog, Mode=OneWay}"
+                                         TextChanged="OnDiagnosticsTextChanged" />
+                            </Border>
+                        </Grid>
+                    </Border>
+                </Grid>
+            </Grid>
+        </ScrollViewer>
+
+        <Border Grid.Row="2"
+                Background="#12161F"
+                BorderBrush="{StaticResource BorderSubtleBrush}"
+                BorderThickness="0,1,0,0"
+                Padding="20,12">
+            <Grid>
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Ellipse Width="9" Height="9" Margin="0,0,9,0" VerticalAlignment="Center">
+                        <Ellipse.Style>
+                            <Style TargetType="Ellipse">
+                                <Setter Property="Fill" Value="{StaticResource AccentBlueBrush}" />
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding StatusKind}" Value="Success">
+                                        <Setter Property="Fill" Value="{StaticResource SuccessEmeraldBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding StatusKind}" Value="Working">
+                                        <Setter Property="Fill" Value="{StaticResource WarningAmberBrush}" />
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding StatusKind}" Value="Error">
+                                        <Setter Property="Fill" Value="{StaticResource DangerRoseBrush}" />
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Ellipse.Style>
+                    </Ellipse>
+                    <TextBlock Text="{Binding StatusText}"
+                               FontSize="12.5"
+                               Foreground="{StaticResource TextSecondaryBrush}"
+                               VerticalAlignment="Center"
+                               TextTrimming="CharacterEllipsis" />
+                </StackPanel>
+
+                <StackPanel Grid.Column="1" Orientation="Horizontal">
+                    <Button Margin="0,0,8,0"
+                            Style="{StaticResource SecondaryButtonStyle}"
+                            Content="{Binding Loc[Button_ClearLog]}"
+                            Command="{Binding ClearLogCommand}" />
+                    <Button Margin="0,0,8,0"
+                            Style="{StaticResource SuccessButtonStyle}"
+                            Content="{Binding Loc[Button_Verify]}"
+                            Command="{Binding VerifyCommand}" />
+                    <Button MinWidth="126"
+                            Style="{StaticResource PrimaryButtonStyle}"
+                            Content="{Binding Loc[Button_Launch]}"
+                            Command="{Binding LaunchCommand}" />
+                </StackPanel>
+            </Grid>
+        </Border>
+    </Grid>
+</Window>

@@ -1,0 +1,13 @@
+bin/
+obj/
+dist/
+native/obj/
+native/out/
+third_party/minhook/
+TestResults/
+.vs/
+*.user
+*.suo
+*.cache
+profiles.json
+*.log
