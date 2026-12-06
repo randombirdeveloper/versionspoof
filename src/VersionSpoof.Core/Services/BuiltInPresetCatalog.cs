@@ -11,8 +11,14 @@ public sealed class BuiltInPresetCatalog : IPresetCatalog
             "custom",
             "Preset_Custom",
             "Preset_Custom_Desc",
-            10, 0, 22631, 4317, 0, 3,
-            "23H2", "2009", "Windows 11 Pro", "Professional"),
+            10, 0, 26200, 2894, 0, 3,
+            "25H2", "2009", "Windows 11 Pro", "Professional"),
+        new OsPreset(
+            "win11_25h2",
+            "Preset_Win11_25H2",
+            "Preset_Win11_25H2_Desc",
+            10, 0, 26200, 2894, 0, 3,
+            "25H2", "2009", "Windows 11 Pro", "Professional"),
         new OsPreset(
             "win11_24h2",
             "Preset_Win11_24H2",
@@ -31,6 +37,12 @@ public sealed class BuiltInPresetCatalog : IPresetCatalog
             "Preset_Win11_22H2_Desc",
             10, 0, 22621, 4317, 0, 3,
             "22H2", "2009", "Windows 11 Pro", "Professional"),
+        new OsPreset(
+            "winserver_2025",
+            "Preset_WinServer_2025",
+            "Preset_WinServer_2025_Desc",
+            10, 0, 26100, 2033, 0, 4,
+            "24H2", "2009", "Windows Server 2025 Standard", "ServerStandard"),
         new OsPreset(
             "win10_22h2",
             "Preset_Win10_22H2",
@@ -66,7 +78,8 @@ public sealed class BuiltInPresetCatalog : IPresetCatalog
             return null;
         }
 
-        return Presets.FirstOrDefault(p => string.Equals(p.Id, id.Trim(), StringComparison.OrdinalIgnoreCase));
+        var normalized = id.Trim();
+        return Presets.FirstOrDefault(p => string.Equals(p.Id, normalized, StringComparison.OrdinalIgnoreCase));
     }
 
     public void ApplyPreset(SpoofProfile profile, OsPreset preset)

@@ -5,6 +5,9 @@ public sealed class CliOptions
     public bool HasCliIntent { get; set; }
     public bool ShowHelp { get; set; }
     public bool RunVerificationTest { get; set; }
+    public bool ListPresets { get; set; }
+    public bool ListProfiles { get; set; }
+    public string? ProfileName { get; set; }
     public string? Language { get; set; }
     public string? PresetId { get; set; }
     public uint? Major { get; set; }
@@ -28,5 +31,6 @@ public sealed class CliOptions
     public string? TargetPath { get; set; }
     public string Arguments { get; set; } = string.Empty;
     public bool HasErrors { get; set; }
-    public string ErrorMessage { get; set; } = string.Empty;
+    public string ErrorKey { get; set; } = string.Empty;
+    public string ErrorToken { get; set; } = string.Empty;
 }

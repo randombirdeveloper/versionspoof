@@ -1,15 +1,17 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using VersionSpoof.Core.Interfaces;
 using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.Infrastructure.Services;
 
-public sealed class JsonProfileRepository : IProfileRepository
+public sealed class JsonProfileRepository : IProfileRepository, ISettingsRepository
 {
     private static readonly JsonSerializerOptions SerializerOptions = new()
     {
         WriteIndented = true,
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
     };
 
     private readonly string _filePath;
@@ -26,6 +28,22 @@ public sealed class JsonProfileRepository : IProfileRepository
         {
             var store = ReadStore();
             return store.Profiles.Select(p => p.Clone()).ToList();
+        }
+    }
+
+    public SpoofProfile? GetProfile(string name)
+    {
+        if (string.IsNullOrWhiteSpace(name))
+        {
+            return null;
+        }
+
+        lock (_syncLock)
+        {
+            var store = ReadStore();
+            var match = store.Profiles.FirstOrDefault(p =>
+                string.Equals(p.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+            return match?.Clone();
         }
     }
 
@@ -77,6 +95,37 @@ public sealed class JsonProfileRepository : IProfileRepository
         }
     }
 
+    public void ExportProfile(SpoofProfile profile, string filePath)
+    {
+        var directory = Path.GetDirectoryName(filePath);
+        if (!string.IsNullOrEmpty(directory))
+        {
+            Directory.CreateDirectory(directory);
+        }
+
+        var json = JsonSerializer.Serialize(profile.Clone(), SerializerOptions);
+        File.WriteAllText(filePath, json);
+    }
+
+    public SpoofProfile? ImportProfile(string filePath)
+    {
+        try
+        {
+            if (!File.Exists(filePath))
+            {
+                return null;
+            }
+
+            var json = File.ReadAllText(filePath);
+            var imported = JsonSerializer.Deserialize<SpoofProfile>(json, SerializerOptions);
+            return imported?.Clone();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public AppSettings LoadSettings()
     {
         lock (_syncLock)
@@ -86,7 +135,8 @@ public sealed class JsonProfileRepository : IProfileRepository
             {
                 LanguageCode = store.Settings.LanguageCode,
                 LastProfileName = store.Settings.LastProfileName,
-                LastTargetPath = store.Settings.LastTargetPath
+                LastTargetPath = store.Settings.LastTargetPath,
+                Theme = store.Settings.Theme
             };
         }
     }
@@ -100,7 +150,8 @@ public sealed class JsonProfileRepository : IProfileRepository
             {
                 LanguageCode = settings.LanguageCode,
                 LastProfileName = settings.LastProfileName,
-                LastTargetPath = settings.LastTargetPath
+                LastTargetPath = settings.LastTargetPath,
+                Theme = settings.Theme
             };
             WriteStore(store);
         }

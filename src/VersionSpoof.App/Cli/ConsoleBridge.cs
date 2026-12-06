@@ -2,22 +2,22 @@ using System.Runtime.InteropServices;
 
 namespace VersionSpoof.App.Cli;
 
-internal sealed class ConsoleBridge : IDisposable
+internal sealed partial class ConsoleBridge : IDisposable
 {
     private const uint AttachParentProcess = 0xFFFFFFFF;
     private bool _allocated;
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AttachConsole(uint dwProcessId);
+    private static partial bool AttachConsole(uint dwProcessId);
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool AllocConsole();
+    private static partial bool AllocConsole();
 
-    [DllImport("kernel32.dll", SetLastError = true)]
+    [LibraryImport("kernel32.dll", SetLastError = true)]
     [return: MarshalAs(UnmanagedType.Bool)]
-    private static extern bool FreeConsole();
+    private static partial bool FreeConsole();
 
     public void EnsureAttached()
     {

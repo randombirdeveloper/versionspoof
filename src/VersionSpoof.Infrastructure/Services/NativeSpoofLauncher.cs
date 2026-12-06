@@ -1,4 +1,5 @@
 using System.ComponentModel;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 using VersionSpoof.Core.Interfaces;
@@ -7,16 +8,9 @@ using VersionSpoof.Infrastructure.Interop;
 
 namespace VersionSpoof.Infrastructure.Services;
 
-public sealed class NativeSpoofLauncher : ISpoofLauncher
+public sealed class NativeSpoofLauncher(ILocalizationService localization, string? binDirectory = null) : ISpoofLauncher
 {
-    private readonly ILocalizationService _localization;
-    private readonly string _binDirectory;
-
-    public NativeSpoofLauncher(ILocalizationService localization, string? binDirectory = null)
-    {
-        _localization = localization;
-        _binDirectory = (binDirectory ?? AppContext.BaseDirectory).TrimEnd('\\', '/');
-    }
+    private readonly string _binDirectory = (binDirectory ?? AppContext.BaseDirectory).TrimEnd('\\', '/');
 
     public int DetectPeArchitecture(string exePath)
     {
@@ -75,12 +69,12 @@ public sealed class NativeSpoofLauncher : ISpoofLauncher
         var bridgePath = Path.Combine(_binDirectory, NativeBridgeMethods.BridgeDllName);
         if (!File.Exists(bridgePath))
         {
-            return LaunchResult.Failed(_localization.Format("Error_BridgeMissing", bridgePath));
+            return LaunchResult.Failed(localization.Format("Error_BridgeMissing", bridgePath));
         }
 
         if (string.IsNullOrWhiteSpace(profile.TargetPath) || !File.Exists(profile.TargetPath))
         {
-            return LaunchResult.Failed(_localization.GetString("Validation_TargetNotFound"));
+            return LaunchResult.Failed(localization.GetString("Validation_TargetNotFound"));
         }
 
         int arch;
@@ -90,44 +84,24 @@ public sealed class NativeSpoofLauncher : ISpoofLauncher
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return LaunchResult.Failed(_localization.Format("Error_BridgeLoadFailed", ex.Message));
+            return LaunchResult.Failed(localization.Format("Error_BridgeLoadFailed", ex.Message));
         }
 
         if (arch != 32 && arch != 64)
         {
-            return LaunchResult.Failed(_localization.GetString("Error_InvalidPe"));
+            return LaunchResult.Failed(localization.GetString("Error_InvalidPe"));
         }
 
         if (!HasHookDllForArchitecture(arch, out var expectedHookName))
         {
-            return LaunchResult.Failed(_localization.Format("Error_HookDllMissing", expectedHookName));
+            return LaunchResult.Failed(localization.Format("Error_HookDllMissing", expectedHookName));
         }
 
         var workingDirectory = string.IsNullOrWhiteSpace(profile.WorkingDirectory)
             ? Path.GetDirectoryName(profile.TargetPath) ?? string.Empty
             : profile.WorkingDirectory;
 
-        var config = new NativeLaunchConfig
-        {
-            StructSize = (uint)Marshal.SizeOf<NativeLaunchConfig>(),
-            Major = profile.Major,
-            Minor = profile.Minor,
-            Build = profile.Build,
-            Revision = profile.Revision,
-            ServicePack = profile.ServicePack,
-            DeviceFamily = profile.DeviceFamily,
-            Flags = (uint)profile.Flags,
-            WaitForExit = profile.WaitForExit ? 1u : 0u,
-            TargetPath = Truncate(profile.TargetPath, 519),
-            Arguments = Truncate(profile.Arguments, 2047),
-            WorkingDirectory = Truncate(workingDirectory, 519),
-            DisplayVersion = Truncate(profile.DisplayVersion, 63),
-            ReleaseId = Truncate(profile.ReleaseId, 31),
-            ProductName = Truncate(profile.ProductName, 127),
-            EditionId = Truncate(profile.EditionId, 63),
-            ExtraSystemFiles = Truncate(profile.ExtraSystemFiles, 511),
-            BinDirectory = Truncate(_binDirectory, 519)
-        };
+        var config = BuildNativeConfig(profile, workingDirectory, _binDirectory);
 
         try
         {
@@ -146,17 +120,48 @@ public sealed class NativeSpoofLauncher : ISpoofLauncher
 
             var win32Message = nativeResult.Win32Error != 0
                 ? new Win32Exception((int)nativeResult.Win32Error).Message
-                : _localization.GetString("Error_NativeLaunchFailed");
+                : localization.GetString("Error_NativeLaunchFailed");
 
             return LaunchResult.Failed(
-                _localization.Format("Error_LaunchWin32", nativeResult.Win32Error, win32Message),
+                localization.Format("Error_LaunchWin32", nativeResult.Win32Error, win32Message),
                 nativeResult.Win32Error,
                 nativeResult.TargetArch != 0 ? nativeResult.TargetArch : (uint)arch);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return LaunchResult.Failed(_localization.Format("Error_BridgeLoadFailed", ex.Message));
+            return LaunchResult.Failed(localization.Format("Error_BridgeLoadFailed", ex.Message));
         }
+    }
+
+    private static unsafe NativeLaunchConfig BuildNativeConfig(
+        SpoofProfile profile,
+        string workingDirectory,
+        string binDirectory)
+    {
+        var config = new NativeLaunchConfig
+        {
+            StructSize = (uint)sizeof(NativeLaunchConfig),
+            Major = profile.Major,
+            Minor = profile.Minor,
+            Build = profile.Build,
+            Revision = profile.Revision,
+            ServicePack = profile.ServicePack,
+            DeviceFamily = profile.DeviceFamily,
+            Flags = (uint)profile.Flags,
+            WaitForExit = profile.WaitForExit ? 1u : 0u
+        };
+
+        NativeLaunchConfig.CopyString(config.TargetPath, 520, profile.TargetPath);
+        NativeLaunchConfig.CopyString(config.Arguments, 2048, profile.Arguments);
+        NativeLaunchConfig.CopyString(config.WorkingDirectory, 520, workingDirectory);
+        NativeLaunchConfig.CopyString(config.DisplayVersion, 64, profile.DisplayVersion);
+        NativeLaunchConfig.CopyString(config.ReleaseId, 32, profile.ReleaseId);
+        NativeLaunchConfig.CopyString(config.ProductName, 128, profile.ProductName);
+        NativeLaunchConfig.CopyString(config.EditionId, 64, profile.EditionId);
+        NativeLaunchConfig.CopyString(config.ExtraSystemFiles, 512, profile.ExtraSystemFiles);
+        NativeLaunchConfig.CopyString(config.BinDirectory, 520, binDirectory);
+
+        return config;
     }
 
     private bool IsBridgePresent()
@@ -193,16 +198,6 @@ public sealed class NativeSpoofLauncher : ISpoofLauncher
         }
 
         return false;
-    }
-
-    private static string Truncate(string? value, int maxLength)
-    {
-        if (string.IsNullOrEmpty(value))
-        {
-            return string.Empty;
-        }
-
-        return value.Length <= maxLength ? value : value[..maxLength];
     }
 
     private static int DetectPeArchitectureManaged(string exePath)
@@ -256,11 +251,11 @@ public sealed class NativeSpoofLauncher : ISpoofLauncher
             using var key = Registry.LocalMachine.OpenSubKey(@"SOFTWARE\Microsoft\Windows NT\CurrentVersion");
             if (key is not null)
             {
-                var major = Convert.ToUInt32(key.GetValue("CurrentMajorVersionNumber") ?? 10u);
-                var minor = Convert.ToUInt32(key.GetValue("CurrentMinorVersionNumber") ?? 0u);
+                var major = Convert.ToUInt32(key.GetValue("CurrentMajorVersionNumber") ?? 10u, CultureInfo.InvariantCulture);
+                var minor = Convert.ToUInt32(key.GetValue("CurrentMinorVersionNumber") ?? 0u, CultureInfo.InvariantCulture);
                 var buildStr = key.GetValue("CurrentBuildNumber")?.ToString() ?? key.GetValue("CurrentBuild")?.ToString() ?? "0";
-                _ = uint.TryParse(buildStr, out var build);
-                var ubr = Convert.ToUInt32(key.GetValue("UBR") ?? 0u);
+                _ = uint.TryParse(buildStr, NumberStyles.None, CultureInfo.InvariantCulture, out var build);
+                var ubr = Convert.ToUInt32(key.GetValue("UBR") ?? 0u, CultureInfo.InvariantCulture);
                 if (build > 0)
                 {
                     return new HostOsInfo(major, minor, build, ubr, true);

@@ -1,3 +1,4 @@
+using System.Text;
 using VersionSpoof.App.Cli;
 using VersionSpoof.App.Composition;
 
@@ -14,6 +15,14 @@ public static class Program
         {
             using var consoleBridge = new ConsoleBridge();
             consoleBridge.EnsureAttached();
+            try
+            {
+                Console.OutputEncoding = new UTF8Encoding(false);
+            }
+            catch
+            {
+            }
+
             var exitCode = bootstrapper.CliRunner.Run(args);
             Console.Out.Flush();
             Console.Error.Flush();

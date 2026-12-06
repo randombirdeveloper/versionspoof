@@ -3,7 +3,7 @@ using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.Core.Services;
 
-public sealed class ProfileValidator : IProfileValidator
+public sealed class ProfileValidator(IFileSystem fileSystem) : IProfileValidator
 {
     public ValidationResult Validate(SpoofProfile profile, bool requireTargetPath)
     {
@@ -64,7 +64,7 @@ public sealed class ProfileValidator : IProfileValidator
             {
                 errors.Add(new ValidationError("Field_TargetPath", "Validation_TooLong"));
             }
-            else if (!File.Exists(profile.TargetPath))
+            else if (!fileSystem.FileExists(profile.TargetPath))
             {
                 errors.Add(new ValidationError("Field_TargetPath", "Validation_TargetNotFound"));
             }
@@ -81,7 +81,7 @@ public sealed class ProfileValidator : IProfileValidator
             {
                 errors.Add(new ValidationError("Field_WorkingDirectory", "Validation_TooLong"));
             }
-            else if (!Directory.Exists(profile.WorkingDirectory))
+            else if (!fileSystem.DirectoryExists(profile.WorkingDirectory))
             {
                 errors.Add(new ValidationError("Field_WorkingDirectory", "Validation_WorkDirNotFound"));
             }

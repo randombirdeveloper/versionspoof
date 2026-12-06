@@ -18,7 +18,10 @@ public partial class App : Application
     {
         base.OnStartup(e);
         var mainViewModel = _bootstrapper.CreateMainViewModel();
-        var window = new MainWindow(mainViewModel);
+        var window = new MainWindow(
+            mainViewModel,
+            _bootstrapper.ThemeService,
+            _bootstrapper.WindowChromeService);
         MainWindow = window;
         window.Show();
     }

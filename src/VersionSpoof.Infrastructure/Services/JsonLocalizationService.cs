@@ -37,7 +37,9 @@ public sealed class JsonLocalizationService : ILocalizationService, INotifyPrope
             "tr" => 0,
             "en" => 1,
             "de" => 2,
-            _ => 3
+            "fr" => 3,
+            "es" => 4,
+            _ => 5
         })
         .ThenBy(k => k, StringComparer.OrdinalIgnoreCase)
         .ToList();
@@ -77,6 +79,24 @@ public sealed class JsonLocalizationService : ILocalizationService, INotifyPrope
         {
             return template;
         }
+    }
+
+    public string GetLanguageDisplayName(string languageCode)
+    {
+        if (string.IsNullOrWhiteSpace(languageCode))
+        {
+            return string.Empty;
+        }
+
+        var normalized = languageCode.Trim().ToLowerInvariant();
+        if (_catalogs.TryGetValue(normalized, out var dict) &&
+            dict.TryGetValue("Language_Name", out var displayName) &&
+            !string.IsNullOrWhiteSpace(displayName))
+        {
+            return displayName;
+        }
+
+        return normalized.ToUpperInvariant();
     }
 
     public bool SetLanguage(string languageCode)
@@ -145,12 +165,12 @@ public sealed class JsonLocalizationService : ILocalizationService, INotifyPrope
             }
         }
 
-        var uiCultureName = CultureInfo.CurrentUICulture.Name;
-        if (uiCultureName.StartsWith("tr", StringComparison.OrdinalIgnoreCase) && _catalogs.ContainsKey("tr"))
+        var twoLetter = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName.ToLowerInvariant();
+        if (_catalogs.ContainsKey(twoLetter))
         {
-            return "tr";
+            return twoLetter;
         }
 
-        return _catalogs.ContainsKey("en") ? "en" : "tr";
+        return _catalogs.ContainsKey("en") ? "en" : _catalogs.Keys.FirstOrDefault() ?? "en";
     }
 }

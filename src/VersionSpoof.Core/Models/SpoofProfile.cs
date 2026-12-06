@@ -1,16 +1,18 @@
+using System.Globalization;
+
 namespace VersionSpoof.Core.Models;
 
 public sealed class SpoofProfile
 {
     public string Name { get; set; } = string.Empty;
-    public string PresetId { get; set; } = "win11_24h2";
+    public string PresetId { get; set; } = "win11_25h2";
     public uint Major { get; set; } = 10;
-    public uint Minor { get; set; } = 0;
-    public uint Build { get; set; } = 26100;
-    public uint Revision { get; set; } = 2033;
-    public uint ServicePack { get; set; } = 0;
+    public uint Minor { get; set; }
+    public uint Build { get; set; } = 26200;
+    public uint Revision { get; set; } = 2894;
+    public uint ServicePack { get; set; }
     public uint DeviceFamily { get; set; } = 3;
-    public string DisplayVersion { get; set; } = "24H2";
+    public string DisplayVersion { get; set; } = "25H2";
     public string ReleaseId { get; set; } = "2009";
     public string ProductName { get; set; } = "Windows 11 Pro";
     public string EditionId { get; set; } = "Professional";
@@ -21,28 +23,27 @@ public sealed class SpoofProfile
     public string WorkingDirectory { get; set; } = string.Empty;
     public bool WaitForExit { get; set; }
 
-    public SpoofProfile Clone()
+    public string VersionString => string.Create(CultureInfo.InvariantCulture, $"{Major}.{Minor}.{Build}.{Revision}");
+
+    public SpoofProfile Clone() => new()
     {
-        return new SpoofProfile
-        {
-            Name = Name,
-            PresetId = PresetId,
-            Major = Major,
-            Minor = Minor,
-            Build = Build,
-            Revision = Revision,
-            ServicePack = ServicePack,
-            DeviceFamily = DeviceFamily,
-            DisplayVersion = DisplayVersion,
-            ReleaseId = ReleaseId,
-            ProductName = ProductName,
-            EditionId = EditionId,
-            ExtraSystemFiles = ExtraSystemFiles,
-            Flags = Flags,
-            TargetPath = TargetPath,
-            Arguments = Arguments,
-            WorkingDirectory = WorkingDirectory,
-            WaitForExit = WaitForExit
-        };
-    }
+        Name = Name,
+        PresetId = PresetId,
+        Major = Major,
+        Minor = Minor,
+        Build = Build,
+        Revision = Revision,
+        ServicePack = ServicePack,
+        DeviceFamily = DeviceFamily,
+        DisplayVersion = DisplayVersion,
+        ReleaseId = ReleaseId,
+        ProductName = ProductName,
+        EditionId = EditionId,
+        ExtraSystemFiles = ExtraSystemFiles,
+        Flags = Flags,
+        TargetPath = TargetPath,
+        Arguments = Arguments,
+        WorkingDirectory = WorkingDirectory,
+        WaitForExit = WaitForExit
+    };
 }

@@ -1,63 +1,58 @@
-using System.Runtime.InteropServices;
+using System.Collections.Specialized;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media;
-using Microsoft.Win32;
+using VersionSpoof.App.Services;
 using VersionSpoof.App.ViewModels;
+using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.App.Views;
 
 public partial class MainWindow : Window
 {
-    private const int DwmwaUseImmersiveDarkMode = 20;
-    private const int DwmwaUseImmersiveDarkModeBefore20H1 = 19;
+    private readonly IThemeService _themeService;
+    private readonly IWindowChromeService _windowChromeService;
 
-    [DllImport("dwmapi.dll")]
-    private static extern int DwmSetWindowAttribute(IntPtr hwnd, int attr, ref int attrValue, int attrSize);
-
-    public MainWindow(MainViewModel viewModel)
+    public MainWindow(
+        MainViewModel viewModel,
+        IThemeService themeService,
+        IWindowChromeService windowChromeService)
     {
+        _themeService = themeService;
+        _windowChromeService = windowChromeService;
+
         InitializeComponent();
         DataContext = viewModel;
+
+        viewModel.LogEntries.CollectionChanged += OnLogEntriesChanged;
+        _themeService.ThemeChanged += OnThemeChanged;
+        Closed += OnWindowClosed;
     }
 
     protected override void OnSourceInitialized(EventArgs e)
     {
         base.OnSourceInitialized(e);
-        var hwnd = new WindowInteropHelper(this).Handle;
-        if (hwnd == IntPtr.Zero)
-        {
-            return;
-        }
+        _windowChromeService.ApplyWindowChrome(this, _themeService.CurrentTheme);
+    }
 
-        var useDark = 1;
-        if (DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkMode, ref useDark, sizeof(int)) != 0)
+    private void OnThemeChanged(object? sender, AppTheme theme)
+    {
+        _windowChromeService.ApplyWindowChrome(this, theme);
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        _themeService.ThemeChanged -= OnThemeChanged;
+        if (DataContext is MainViewModel vm)
         {
-            _ = DwmSetWindowAttribute(hwnd, DwmwaUseImmersiveDarkModeBefore20H1, ref useDark, sizeof(int));
+            vm.LogEntries.CollectionChanged -= OnLogEntriesChanged;
         }
     }
 
-    private void OnBrowseTargetClick(object sender, RoutedEventArgs e)
+    private void OnLogEntriesChanged(object? sender, NotifyCollectionChangedEventArgs e)
     {
-        var dialog = new OpenFileDialog
+        if (e.Action == NotifyCollectionChangedAction.Add && DiagnosticsListBox.Items.Count > 0)
         {
-            Filter = "Executable Files (*.exe)|*.exe|All Files (*.*)|*.*",
-            CheckFileExists = true
-        };
-
-        if (dialog.ShowDialog(this) == true && DataContext is MainViewModel vm)
-        {
-            vm.SetTargetFromDrop(dialog.FileName);
-        }
-    }
-
-    private void OnBrowseWorkDirClick(object sender, RoutedEventArgs e)
-    {
-        var dialog = new OpenFolderDialog();
-        if (dialog.ShowDialog(this) == true && DataContext is MainViewModel vm)
-        {
-            vm.WorkingDirectory = dialog.FolderName;
+            DiagnosticsListBox.ScrollIntoView(DiagnosticsListBox.Items[^1]);
         }
     }
 
@@ -66,7 +61,7 @@ public partial class MainWindow : Window
         if (e.Data.GetDataPresent(DataFormats.FileDrop))
         {
             e.Effects = DragDropEffects.Copy;
-            TargetDropCard.BorderBrush = (Brush)FindResource("AccentBlueBrush");
+            TargetDropCard.BorderBrush = (Brush)FindResource("AccentPrimaryBrush");
         }
         else
         {
@@ -88,10 +83,5 @@ public partial class MainWindow : Window
         {
             vm.SetTargetFromDrop(files[0]);
         }
-    }
-
-    private void OnDiagnosticsTextChanged(object sender, TextChangedEventArgs e)
-    {
-        DiagnosticsTextBox.ScrollToEnd();
     }
 }

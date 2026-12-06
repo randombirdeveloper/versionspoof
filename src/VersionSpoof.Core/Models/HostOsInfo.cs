@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace VersionSpoof.Core.Models;
 
 public sealed record HostOsInfo(
@@ -8,6 +10,10 @@ public sealed record HostOsInfo(
     bool IsAvailable)
 {
     public string VersionString => IsAvailable
-        ? $"{Major}.{Minor}.{Build}.{Revision}"
-        : "Unknown";
+        ? string.Create(CultureInfo.InvariantCulture, $"{Major}.{Minor}.{Build}.{Revision}")
+        : string.Empty;
+
+    public string FormatVersion(string unavailableFallback) => IsAvailable
+        ? VersionString
+        : unavailableFallback;
 }

@@ -1,44 +1,37 @@
+using System.Globalization;
+using System.IO;
 using VersionSpoof.Core.Interfaces;
 using VersionSpoof.Core.Models;
+using VersionSpoof.Core.Services;
 
 namespace VersionSpoof.App.Cli;
 
-public sealed class CliRunner
+public sealed class CliRunner(
+    ICliParser cliParser,
+    IPresetCatalog presetCatalog,
+    IProfileRepository profileRepository,
+    IProfileValidator validator,
+    ISpoofLauncher launcher,
+    IVerificationService verificationService,
+    ILocalizationService localization,
+    TextWriter? output = null,
+    TextWriter? error = null)
 {
-    private readonly ICliParser _cliParser;
-    private readonly IPresetCatalog _presetCatalog;
-    private readonly IProfileValidator _validator;
-    private readonly ISpoofLauncher _launcher;
-    private readonly IVerificationService _verificationService;
-    private readonly ILocalizationService _localization;
-
-    public CliRunner(
-        ICliParser cliParser,
-        IPresetCatalog presetCatalog,
-        IProfileValidator validator,
-        ISpoofLauncher launcher,
-        IVerificationService verificationService,
-        ILocalizationService localization)
-    {
-        _cliParser = cliParser;
-        _presetCatalog = presetCatalog;
-        _validator = validator;
-        _launcher = launcher;
-        _verificationService = verificationService;
-        _localization = localization;
-    }
+    private readonly TextWriter _out = output ?? Console.Out;
+    private readonly TextWriter _err = error ?? Console.Error;
 
     public int Run(string[] args)
     {
-        var options = _cliParser.Parse(args);
+        var options = cliParser.Parse(args);
         if (!string.IsNullOrWhiteSpace(options.Language))
         {
-            _localization.SetLanguage(options.Language);
+            localization.SetLanguage(options.Language);
         }
 
         if (options.HasErrors)
         {
-            Console.Error.WriteLine(options.ErrorMessage);
+            var errorMessage = localization.Format(options.ErrorKey, options.ErrorToken);
+            _err.WriteLine(errorMessage);
             PrintHelp();
             return 2;
         }
@@ -49,53 +42,80 @@ public sealed class CliRunner
             return 0;
         }
 
-        var profile = _cliParser.BuildProfile(options, _presetCatalog);
+        if (options.ListPresets)
+        {
+            PrintPresets();
+            return 0;
+        }
+
+        if (options.ListProfiles)
+        {
+            PrintProfiles();
+            return 0;
+        }
+
+        SpoofProfile profile;
+        if (!string.IsNullOrWhiteSpace(options.ProfileName))
+        {
+            var saved = profileRepository.GetProfile(options.ProfileName);
+            if (saved is null)
+            {
+                _err.WriteLine(localization.Format("Cli_ProfileNotFound", options.ProfileName));
+                return 2;
+            }
+
+            profile = CliArgumentParser.ApplyOverrides(saved, options, presetCatalog, applyDefaultPreset: false);
+        }
+        else
+        {
+            profile = cliParser.BuildProfile(options, presetCatalog);
+        }
 
         if (options.RunVerificationTest)
         {
-            var validation = _validator.Validate(profile, requireTargetPath: false);
+            var validation = validator.Validate(profile, requireTargetPath: false);
             if (!validation.IsValid)
             {
                 PrintValidationErrors(validation);
                 return 2;
             }
 
-            Console.WriteLine(_localization.GetString("Log_VerifyStarted"));
-            var report = _verificationService.RunLiveProbeAsync(profile).GetAwaiter().GetResult();
+            _out.WriteLine(localization.GetString("Log_VerifyStarted"));
+            var report = verificationService.RunLiveProbeAsync(profile).GetAwaiter().GetResult();
             if (!string.IsNullOrWhiteSpace(report.ErrorMessage))
             {
-                Console.Error.WriteLine(_localization.Format("Log_VerifyError", report.ErrorMessage));
+                _err.WriteLine(localization.Format("Log_VerifyError", report.ErrorMessage));
                 return 1;
             }
 
             foreach (var item in report.Checks)
             {
                 var badge = item.Skipped
-                    ? _localization.GetString("Verify_Skip")
+                    ? localization.GetString("Verify_Skip")
                     : item.Passed
-                        ? _localization.GetString("Verify_Pass")
-                        : _localization.GetString("Verify_Fail");
-                Console.WriteLine(_localization.Format("Log_VerifyLine", badge, item.LayerName, item.ExpectedValue, item.ActualValue));
+                        ? localization.GetString("Verify_Pass")
+                        : localization.GetString("Verify_Fail");
+                _out.WriteLine(localization.Format("Log_VerifyLine", badge, item.LayerName, item.ExpectedValue, item.ActualValue));
             }
 
-            Console.WriteLine(_localization.Format("Log_VerifySummary", report.PassedCount, report.FailedCount, report.SkippedCount));
+            _out.WriteLine(localization.Format("Log_VerifySummary", report.PassedCount, report.FailedCount, report.SkippedCount));
             return report.Success ? 0 : 1;
         }
 
         if (string.IsNullOrWhiteSpace(profile.TargetPath))
         {
-            Console.Error.WriteLine(_localization.GetString("Cli_MissingTarget"));
+            _err.WriteLine(localization.GetString("Cli_MissingTarget"));
             return 2;
         }
 
-        var launchValidation = _validator.Validate(profile, requireTargetPath: true);
+        var launchValidation = validator.Validate(profile, requireTargetPath: true);
         if (!launchValidation.IsValid)
         {
             PrintValidationErrors(launchValidation);
             return 2;
         }
 
-        Console.WriteLine(_localization.Format(
+        _out.WriteLine(localization.Format(
             "Log_LaunchStarted",
             profile.TargetPath,
             profile.Major,
@@ -103,17 +123,17 @@ public sealed class CliRunner
             profile.Build,
             profile.Revision));
 
-        var result = _launcher.Launch(profile);
+        var result = launcher.Launch(profile);
         if (!result.Success)
         {
-            Console.Error.WriteLine(_localization.Format("Log_LaunchFailed", result.ErrorMessage));
+            _err.WriteLine(localization.Format("Log_LaunchFailed", result.ErrorMessage));
             return result.Win32Error != 0 ? (int)result.Win32Error : 1;
         }
 
-        Console.WriteLine(_localization.Format("Log_LaunchSucceeded", result.ProcessId, result.TargetArchitecture));
+        _out.WriteLine(localization.Format("Log_LaunchSucceeded", result.ProcessId, result.TargetArchitecture));
         if (profile.WaitForExit)
         {
-            Console.WriteLine(_localization.Format("Log_LaunchExitCode", result.ProcessExitCode));
+            _out.WriteLine(localization.Format("Log_LaunchExitCode", result.ProcessExitCode));
             return result.ProcessExitCode;
         }
 
@@ -124,39 +144,78 @@ public sealed class CliRunner
     {
         foreach (var err in validation.Errors)
         {
-            Console.Error.WriteLine(_localization.Format(
+            _err.WriteLine(localization.Format(
                 "Log_ValidationFailed",
-                _localization.GetString(err.FieldKey),
-                _localization.GetString(err.MessageKey)));
+                localization.GetString(err.FieldKey),
+                localization.GetString(err.MessageKey)));
+        }
+    }
+
+    private void PrintPresets()
+    {
+        _out.WriteLine(localization.GetString("Cli_PresetsHeader"));
+        foreach (var preset in presetCatalog.GetAll())
+        {
+            _out.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  {preset.Id,-18} {localization.GetString(preset.NameKey)} ({preset.Major}.{preset.Minor}.{preset.Build}.{preset.Revision})"));
+        }
+    }
+
+    private void PrintProfiles()
+    {
+        var profiles = profileRepository.LoadProfiles();
+        if (profiles.Count == 0)
+        {
+            _out.WriteLine(localization.GetString("Cli_NoSavedProfiles"));
+            return;
+        }
+
+        _out.WriteLine(localization.GetString("Cli_ProfilesHeader"));
+        foreach (var profile in profiles)
+        {
+            _out.WriteLine(string.Create(
+                CultureInfo.InvariantCulture,
+                $"  {profile.Name,-20} {profile.VersionString} ({profile.ProductName})"));
         }
     }
 
     private void PrintHelp()
     {
-        Console.WriteLine(_localization.GetString("Cli_UsageHeader"));
-        Console.WriteLine();
-        Console.WriteLine("  --help, -h                  Show help message");
-        Console.WriteLine("  --preset <id>               win11_24h2 | win11_23h2 | win11_22h2 | win10_22h2 | win10_ltsc2021 | win81 | win7_sp1 | custom");
-        Console.WriteLine("  --major <uint>              Override OS major version");
-        Console.WriteLine("  --minor <uint>              Override OS minor version");
-        Console.WriteLine("  --build <uint>              Override OS build number");
-        Console.WriteLine("  --revision <uint>           Override OS revision (UBR)");
-        Console.WriteLine("  --sp <uint>                 Override Service Pack major");
-        Console.WriteLine("  --device-family <uint>      Override Device Family ID (3=Desktop, 4=Server, etc.)");
-        Console.WriteLine("  --display-version <str>     Override DisplayVersion (e.g. 24H2)");
-        Console.WriteLine("  --release-id <str>          Override ReleaseId (e.g. 2009)");
-        Console.WriteLine("  --product-name <str>        Override ProductName");
-        Console.WriteLine("  --edition-id <str>          Override EditionID");
-        Console.WriteLine("  --extra-files <csv>         Comma-separated extra system files to spoof");
-        Console.WriteLine("  --workdir <path>            Working directory for target process");
-        Console.WriteLine("  --no-peb                    Disable PEB & kernel API spoofing");
-        Console.WriteLine("  --no-files                  Disable system file version spoofing");
-        Console.WriteLine("  --no-registry               Disable registry CurrentVersion spoofing");
-        Console.WriteLine("  --no-branding               Disable branding & device family spoofing");
-        Console.WriteLine("  --no-children               Disable child process propagation");
-        Console.WriteLine("  --wait                      Wait for target process exit and return its exit code");
-        Console.WriteLine("  --test                      Run live PowerShell verification probe");
-        Console.WriteLine("  --lang <code>               Language code (tr | en | de)");
-        Console.WriteLine("  -- <exe> [args...]          Target executable and its arguments");
+        _out.WriteLine(localization.GetString("Cli_UsageHeader"));
+        _out.WriteLine();
+        WriteHelpLine("--help, -h", "Cli_Help_Help");
+        WriteHelpLine("--preset <id>", "Cli_Help_Preset");
+        WriteHelpLine("--profile <name>", "Cli_Help_Profile");
+        WriteHelpLine("--list-presets", "Cli_Help_ListPresets");
+        WriteHelpLine("--list-profiles", "Cli_Help_ListProfiles");
+        WriteHelpLine("--major <uint>", "Cli_Help_Major");
+        WriteHelpLine("--minor <uint>", "Cli_Help_Minor");
+        WriteHelpLine("--build <uint>", "Cli_Help_Build");
+        WriteHelpLine("--revision <uint>", "Cli_Help_Revision");
+        WriteHelpLine("--sp <uint>", "Cli_Help_Sp");
+        WriteHelpLine("--device-family <uint>", "Cli_Help_DeviceFamily");
+        WriteHelpLine("--display-version <str>", "Cli_Help_DisplayVersion");
+        WriteHelpLine("--release-id <str>", "Cli_Help_ReleaseId");
+        WriteHelpLine("--product-name <str>", "Cli_Help_ProductName");
+        WriteHelpLine("--edition-id <str>", "Cli_Help_EditionId");
+        WriteHelpLine("--extra-files <csv>", "Cli_Help_ExtraFiles");
+        WriteHelpLine("--workdir <path>", "Cli_Help_Workdir");
+        WriteHelpLine("--no-peb", "Cli_Help_NoPeb");
+        WriteHelpLine("--no-files", "Cli_Help_NoFiles");
+        WriteHelpLine("--no-registry", "Cli_Help_NoRegistry");
+        WriteHelpLine("--no-branding", "Cli_Help_NoBranding");
+        WriteHelpLine("--no-children", "Cli_Help_NoChildren");
+        WriteHelpLine("--wait", "Cli_Help_Wait");
+        WriteHelpLine("--test", "Cli_Help_Test");
+        WriteHelpLine("--lang <code>", "Cli_Help_Lang");
+        WriteHelpLine("-- <exe> [args...]", "Cli_Help_Target");
+    }
+
+    private void WriteHelpLine(string option, string descriptionKey)
+    {
+        _out.WriteLine(string.Create(
+            CultureInfo.InvariantCulture,
+            $"  {option,-26} {localization.GetString(descriptionKey)}"));
     }
 }

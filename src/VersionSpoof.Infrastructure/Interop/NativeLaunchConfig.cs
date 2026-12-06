@@ -2,8 +2,8 @@ using System.Runtime.InteropServices;
 
 namespace VersionSpoof.Infrastructure.Interop;
 
-[StructLayout(LayoutKind.Sequential, CharSet = CharSet.Unicode)]
-public struct NativeLaunchConfig
+[StructLayout(LayoutKind.Sequential)]
+public unsafe struct NativeLaunchConfig
 {
     public uint StructSize;
     public uint Major;
@@ -14,22 +14,31 @@ public struct NativeLaunchConfig
     public uint DeviceFamily;
     public uint Flags;
     public uint WaitForExit;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 520)]
-    public string TargetPath;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 2048)]
-    public string Arguments;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 520)]
-    public string WorkingDirectory;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-    public string DisplayVersion;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 32)]
-    public string ReleaseId;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 128)]
-    public string ProductName;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 64)]
-    public string EditionId;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 512)]
-    public string ExtraSystemFiles;
-    [MarshalAs(UnmanagedType.ByValTStr, SizeConst = 520)]
-    public string BinDirectory;
+    public fixed char TargetPath[520];
+    public fixed char Arguments[2048];
+    public fixed char WorkingDirectory[520];
+    public fixed char DisplayVersion[64];
+    public fixed char ReleaseId[32];
+    public fixed char ProductName[128];
+    public fixed char EditionId[64];
+    public fixed char ExtraSystemFiles[512];
+    public fixed char BinDirectory[520];
+
+    public static void CopyString(char* destination, int capacity, string? value)
+    {
+        if (destination is null || capacity <= 0)
+        {
+            return;
+        }
+
+        if (string.IsNullOrEmpty(value))
+        {
+            destination[0] = '\0';
+            return;
+        }
+
+        var copyLen = Math.Min(value.Length, capacity - 1);
+        value.AsSpan(0, copyLen).CopyTo(new Span<char>(destination, capacity));
+        destination[copyLen] = '\0';
+    }
 }

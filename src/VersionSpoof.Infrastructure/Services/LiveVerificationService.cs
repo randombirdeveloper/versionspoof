@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using System.Text.Json;
 using VersionSpoof.Core.Interfaces;
@@ -5,21 +6,15 @@ using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.Infrastructure.Services;
 
-public sealed class LiveVerificationService : IVerificationService
+public sealed class LiveVerificationService(
+    ISpoofLauncher launcher,
+    ILocalizationService localization,
+    IProbePayloadEvaluator payloadEvaluator) : IVerificationService
 {
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
-
-    private readonly ISpoofLauncher _launcher;
-    private readonly ILocalizationService _localization;
-
-    public LiveVerificationService(ISpoofLauncher launcher, ILocalizationService localization)
-    {
-        _launcher = launcher;
-        _localization = localization;
-    }
 
     public Task<ProbeReport> RunLiveProbeAsync(SpoofProfile profile, CancellationToken cancellationToken = default)
     {
@@ -52,7 +47,7 @@ public sealed class LiveVerificationService : IVerificationService
             probeProfile.WorkingDirectory = tempDir;
             probeProfile.WaitForExit = true;
 
-            var launchResult = _launcher.Launch(probeProfile);
+            var launchResult = launcher.Launch(probeProfile);
             if (!launchResult.Success)
             {
                 return new ProbeReport
@@ -67,7 +62,7 @@ public sealed class LiveVerificationService : IVerificationService
                 return new ProbeReport
                 {
                     Success = false,
-                    ErrorMessage = _localization.Format("Verify_OutputMissing", launchResult.ProcessExitCode)
+                    ErrorMessage = localization.Format("Verify_OutputMissing", launchResult.ProcessExitCode)
                 };
             }
 
@@ -78,12 +73,12 @@ public sealed class LiveVerificationService : IVerificationService
                 return new ProbeReport
                 {
                     Success = false,
-                    ErrorMessage = _localization.GetString("Verify_ParseFailed"),
+                    ErrorMessage = localization.GetString("Verify_ParseFailed"),
                     RawOutput = rawJson
                 };
             }
 
-            var checks = EvaluatePayload(profile, payload);
+            var checks = payloadEvaluator.Evaluate(profile, payload);
             var allPassed = checks.All(c => c.Passed || c.Skipped);
 
             return new ProbeReport
@@ -114,7 +109,7 @@ public sealed class LiveVerificationService : IVerificationService
 
     private static string BuildProbeScript(string outputPath)
     {
-        var escapedOutput = outputPath.Replace("'", "''");
+        var escapedOutput = outputPath.Replace("'", "''", StringComparison.Ordinal);
         var sb = new StringBuilder();
         sb.AppendLine("$ErrorActionPreference = 'SilentlyContinue'");
         sb.AppendLine("$os = [System.Environment]::OSVersion.Version");
@@ -146,84 +141,8 @@ public sealed class LiveVerificationService : IVerificationService
         sb.AppendLine("  RegEditionId = [string]$reg.EditionID");
         sb.AppendLine("  DeviceFamily = $devFamily");
         sb.AppendLine("}");
-        sb.AppendLine($"$data | ConvertTo-Json -Depth 4 | Set-Content -Path '{escapedOutput}' -Encoding UTF8");
+        sb.AppendLine(CultureInfo.InvariantCulture, $"$data | ConvertTo-Json -Depth 4 | Set-Content -Path '{escapedOutput}' -Encoding UTF8");
         return sb.ToString();
-    }
-
-    private List<ProbeCheckItem> EvaluatePayload(SpoofProfile profile, ProbePayload payload)
-    {
-        var checks = new List<ProbeCheckItem>();
-        var flags = profile.Flags;
-
-        var expectedOs = $"{profile.Major}.{profile.Minor}.{profile.Build}";
-        var actualOs = $"{payload.OsMajor}.{payload.OsMinor}.{payload.OsBuild}";
-        var pebEnabled = flags.HasFlag(SpoofLayerFlags.SpoofPeb);
-        checks.Add(new ProbeCheckItem(
-            _localization.GetString("Verify_Layer_OsVersion"),
-            expectedOs,
-            actualOs,
-            string.Equals(expectedOs, actualOs, StringComparison.OrdinalIgnoreCase),
-            !pebEnabled));
-
-        var expectedNtos = $"{profile.Major}.{profile.Minor}.{profile.Build}.{profile.Revision}";
-        var actualNtos = $"{payload.NtosMajor}.{payload.NtosMinor}.{payload.NtosBuild}.{payload.NtosPrivate}";
-        var filesEnabled = flags.HasFlag(SpoofLayerFlags.SpoofSystemFiles);
-        var ntosMatch = string.Equals(expectedNtos, actualNtos, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrWhiteSpace(payload.NtosFileVersion) &&
-                         payload.NtosFileVersion.StartsWith(expectedNtos, StringComparison.OrdinalIgnoreCase));
-        checks.Add(new ProbeCheckItem(
-            _localization.GetString("Verify_Layer_Ntoskrnl"),
-            expectedNtos,
-            string.IsNullOrWhiteSpace(payload.NtosFileVersion) ? actualNtos : payload.NtosFileVersion,
-            ntosMatch,
-            !filesEnabled));
-
-        var regEnabled = flags.HasFlag(SpoofLayerFlags.SpoofRegistry);
-        var expectedBuild = profile.Build.ToString();
-        checks.Add(new ProbeCheckItem(
-            _localization.GetString("Verify_Layer_RegBuild"),
-            expectedBuild,
-            payload.RegCurrentBuild ?? string.Empty,
-            string.Equals(expectedBuild, payload.RegCurrentBuild?.Trim(), StringComparison.OrdinalIgnoreCase),
-            !regEnabled));
-
-        var expectedUbr = profile.Revision.ToString();
-        checks.Add(new ProbeCheckItem(
-            _localization.GetString("Verify_Layer_RegUbr"),
-            expectedUbr,
-            payload.RegUbr ?? string.Empty,
-            string.Equals(expectedUbr, payload.RegUbr?.Trim(), StringComparison.OrdinalIgnoreCase),
-            !regEnabled));
-
-        if (!string.IsNullOrWhiteSpace(profile.DisplayVersion))
-        {
-            checks.Add(new ProbeCheckItem(
-                _localization.GetString("Verify_Layer_RegDisplayVersion"),
-                profile.DisplayVersion,
-                payload.RegDisplayVersion ?? string.Empty,
-                string.Equals(profile.DisplayVersion, payload.RegDisplayVersion?.Trim(), StringComparison.OrdinalIgnoreCase),
-                !regEnabled));
-        }
-
-        if (!string.IsNullOrWhiteSpace(profile.ProductName))
-        {
-            checks.Add(new ProbeCheckItem(
-                _localization.GetString("Verify_Layer_RegProductName"),
-                profile.ProductName,
-                payload.RegProductName ?? string.Empty,
-                string.Equals(profile.ProductName, payload.RegProductName?.Trim(), StringComparison.OrdinalIgnoreCase),
-                !regEnabled));
-        }
-
-        var brandingEnabled = flags.HasFlag(SpoofLayerFlags.SpoofBranding) && profile.DeviceFamily > 0;
-        checks.Add(new ProbeCheckItem(
-            _localization.GetString("Verify_Layer_DeviceFamily"),
-            profile.DeviceFamily.ToString(),
-            payload.DeviceFamily >= 0 ? payload.DeviceFamily.ToString() : "N/A",
-            payload.DeviceFamily == (int)profile.DeviceFamily,
-            !brandingEnabled));
-
-        return checks;
     }
 
     private static void TryDelete(string path)
@@ -238,25 +157,5 @@ public sealed class LiveVerificationService : IVerificationService
         catch
         {
         }
-    }
-
-    private sealed class ProbePayload
-    {
-        public int OsMajor { get; set; }
-        public int OsMinor { get; set; }
-        public int OsBuild { get; set; }
-        public int OsRevision { get; set; }
-        public string? NtosFileVersion { get; set; }
-        public int NtosMajor { get; set; }
-        public int NtosMinor { get; set; }
-        public int NtosBuild { get; set; }
-        public int NtosPrivate { get; set; }
-        public string? RegCurrentBuild { get; set; }
-        public string? RegUbr { get; set; }
-        public string? RegDisplayVersion { get; set; }
-        public string? RegProductName { get; set; }
-        public string? RegReleaseId { get; set; }
-        public string? RegEditionId { get; set; }
-        public int DeviceFamily { get; set; }
     }
 }

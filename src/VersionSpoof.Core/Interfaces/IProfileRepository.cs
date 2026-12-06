@@ -5,8 +5,9 @@ namespace VersionSpoof.Core.Interfaces;
 public interface IProfileRepository
 {
     IReadOnlyList<SpoofProfile> LoadProfiles();
+    SpoofProfile? GetProfile(string name);
     void SaveProfile(SpoofProfile profile);
     bool DeleteProfile(string name);
-    AppSettings LoadSettings();
-    void SaveSettings(AppSettings settings);
+    void ExportProfile(SpoofProfile profile, string filePath);
+    SpoofProfile? ImportProfile(string filePath);
 }

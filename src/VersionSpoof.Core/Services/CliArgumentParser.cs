@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Text;
 using VersionSpoof.Core.Interfaces;
 using VersionSpoof.Core.Models;
@@ -46,6 +47,12 @@ public sealed class CliArgumentParser : ICliParser
                 case "--test":
                     options.RunVerificationTest = true;
                     break;
+                case "--list-presets":
+                    options.ListPresets = true;
+                    break;
+                case "--list-profiles":
+                    options.ListProfiles = true;
+                    break;
                 case "--no-peb":
                     options.NoPeb = true;
                     break;
@@ -64,108 +71,115 @@ public sealed class CliArgumentParser : ICliParser
                 case "--wait":
                     options.WaitForExit = true;
                     break;
+                case "--profile":
+                    if (!TryReadString(args, ref i, out var profileName))
+                    {
+                        return Fail(options, "Cli_Error_MissingValue", token);
+                    }
+                    options.ProfileName = profileName;
+                    break;
                 case "--lang":
                     if (!TryReadString(args, ref i, out var lang))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.Language = lang;
                     break;
                 case "--preset":
                     if (!TryReadString(args, ref i, out var preset))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.PresetId = preset;
                     break;
                 case "--major":
                     if (!TryReadUInt(args, ref i, out var major))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.Major = major;
                     break;
                 case "--minor":
                     if (!TryReadUInt(args, ref i, out var minor))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.Minor = minor;
                     break;
                 case "--build":
                     if (!TryReadUInt(args, ref i, out var build))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.Build = build;
                     break;
                 case "--revision":
                     if (!TryReadUInt(args, ref i, out var revision))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.Revision = revision;
                     break;
                 case "--sp":
                     if (!TryReadUInt(args, ref i, out var sp))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.ServicePack = sp;
                     break;
                 case "--device-family":
                     if (!TryReadUInt(args, ref i, out var deviceFamily))
                     {
-                        return Fail(options, $"Invalid unsigned integer for {token}.");
+                        return Fail(options, "Cli_Error_InvalidUInt", token);
                     }
                     options.DeviceFamily = deviceFamily;
                     break;
                 case "--display-version":
                     if (!TryReadString(args, ref i, out var displayVersion))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.DisplayVersion = displayVersion;
                     break;
                 case "--release-id":
                     if (!TryReadString(args, ref i, out var releaseId))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.ReleaseId = releaseId;
                     break;
                 case "--product-name":
                     if (!TryReadString(args, ref i, out var productName))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.ProductName = productName;
                     break;
                 case "--edition-id":
                     if (!TryReadString(args, ref i, out var editionId))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.EditionId = editionId;
                     break;
                 case "--extra-files":
                     if (!TryReadString(args, ref i, out var extraFiles))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.ExtraSystemFiles = extraFiles;
                     break;
                 case "--workdir":
                     if (!TryReadString(args, ref i, out var workDir))
                     {
-                        return Fail(options, $"Missing value for {token}.");
+                        return Fail(options, "Cli_Error_MissingValue", token);
                     }
                     options.WorkingDirectory = workDir;
                     break;
                 default:
                     if (token.StartsWith('-'))
                     {
-                        return Fail(options, $"Unknown option: {token}");
+                        return Fail(options, "Cli_Error_UnknownOption", token);
                     }
 
                     options.TargetPath = token;
@@ -184,13 +198,30 @@ public sealed class CliArgumentParser : ICliParser
 
     public SpoofProfile BuildProfile(CliOptions options, IPresetCatalog presetCatalog)
     {
-        var profile = new SpoofProfile();
+        return ApplyOverrides(new SpoofProfile(), options, presetCatalog, applyDefaultPreset: true);
+    }
 
-        var presetId = string.IsNullOrWhiteSpace(options.PresetId) ? "win11_24h2" : options.PresetId;
-        var preset = presetCatalog.GetById(presetId);
-        if (preset is not null)
+    public static SpoofProfile ApplyOverrides(
+        SpoofProfile baseProfile,
+        CliOptions options,
+        IPresetCatalog presetCatalog,
+        bool applyDefaultPreset)
+    {
+        var profile = baseProfile.Clone();
+
+        var presetId = !string.IsNullOrWhiteSpace(options.PresetId)
+            ? options.PresetId
+            : applyDefaultPreset
+                ? "win11_25h2"
+                : null;
+
+        if (!string.IsNullOrWhiteSpace(presetId))
         {
-            presetCatalog.ApplyPreset(profile, preset);
+            var preset = presetCatalog.GetById(presetId);
+            if (preset is not null)
+            {
+                presetCatalog.ApplyPreset(profile, preset);
+            }
         }
 
         if (options.Major.HasValue)
@@ -238,7 +269,7 @@ public sealed class CliArgumentParser : ICliParser
             profile.ExtraSystemFiles = options.ExtraSystemFiles;
         }
 
-        var flags = SpoofLayerFlags.All;
+        var flags = profile.Flags;
         if (options.NoPeb)
         {
             flags &= ~SpoofLayerFlags.SpoofPeb;
@@ -261,10 +292,22 @@ public sealed class CliArgumentParser : ICliParser
         }
         profile.Flags = flags;
 
-        profile.TargetPath = options.TargetPath ?? string.Empty;
-        profile.Arguments = options.Arguments;
-        profile.WorkingDirectory = options.WorkingDirectory ?? string.Empty;
-        profile.WaitForExit = options.WaitForExit;
+        if (!string.IsNullOrWhiteSpace(options.TargetPath))
+        {
+            profile.TargetPath = options.TargetPath;
+        }
+        if (!string.IsNullOrEmpty(options.Arguments))
+        {
+            profile.Arguments = options.Arguments;
+        }
+        if (!string.IsNullOrWhiteSpace(options.WorkingDirectory))
+        {
+            profile.WorkingDirectory = options.WorkingDirectory;
+        }
+        if (options.WaitForExit)
+        {
+            profile.WaitForExit = true;
+        }
 
         return profile;
     }
@@ -290,13 +333,14 @@ public sealed class CliArgumentParser : ICliParser
             return false;
         }
 
-        return uint.TryParse(text, out value);
+        return uint.TryParse(text, NumberStyles.None, CultureInfo.InvariantCulture, out value);
     }
 
-    private static CliOptions Fail(CliOptions options, string message)
+    private static CliOptions Fail(CliOptions options, string errorKey, string errorToken)
     {
         options.HasErrors = true;
-        options.ErrorMessage = message;
+        options.ErrorKey = errorKey;
+        options.ErrorToken = errorToken;
         return options;
     }
 
@@ -313,7 +357,7 @@ public sealed class CliArgumentParser : ICliParser
             var arg = args[j];
             if (arg.Length == 0 || arg.IndexOfAny([' ', '\t', '"']) >= 0)
             {
-                sb.Append('"').Append(arg.Replace("\"", "\\\"")).Append('"');
+                sb.Append('"').Append(arg.Replace("\"", "\\\"", StringComparison.Ordinal)).Append('"');
             }
             else
             {
