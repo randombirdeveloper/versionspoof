@@ -42,12 +42,20 @@ struct NativeLaunchResult {
 static_assert(sizeof(NativeLaunchConfig) == 8852);
 static_assert(sizeof(NativeLaunchResult) == 20);
 
-std::wstring ResolveBinDirectory(const wchar_t* overrideDir)
+std::wstring BoundedWideString(const wchar_t* src, size_t maxCap)
+{
+    if (!src || maxCap == 0u)
+        return {};
+    const size_t len = wcsnlen(src, maxCap);
+    return std::wstring(src, len);
+}
+
+std::wstring ResolveBinDirectory(const wchar_t* overrideDir, size_t overrideCap)
 {
     std::wstring dir;
-    if (overrideDir && overrideDir[0] != L'\0')
+    if (overrideDir && overrideCap > 0u && overrideDir[0] != L'\0')
     {
-        dir.assign(overrideDir);
+        dir = BoundedWideString(overrideDir, overrideCap);
     }
     else
     {
@@ -124,12 +132,15 @@ std::vector<wchar_t> BuildChildEnvironmentBlock(
         entries.push_back(std::move(kv));
     };
 
-    auto addStr = [&](const wchar_t* name, const wchar_t* value) {
-        if (!value || value[0] == L'\0')
+    auto addStr = [&](const wchar_t* name, const wchar_t* value, size_t maxCap) {
+        if (!value || maxCap == 0u || value[0] == L'\0')
+            return;
+        const size_t len = wcsnlen(value, maxCap);
+        if (len == 0u)
             return;
         std::wstring kv(name);
         kv.push_back(L'=');
-        kv.append(value);
+        kv.append(value, len);
         entries.push_back(std::move(kv));
     };
 
@@ -142,15 +153,15 @@ std::vector<wchar_t> BuildChildEnvironmentBlock(
     addUInt(L"VSPOOF_DEVICE_FAMILY", cfg.deviceFamily);
     addUInt(L"VSPOOF_FLAGS", cfg.flags);
 
-    addStr(L"VSPOOF_DISPLAY_VERSION", cfg.displayVersion);
-    addStr(L"VSPOOF_RELEASE_ID", cfg.releaseId);
-    addStr(L"VSPOOF_PRODUCT_NAME", cfg.productName);
-    addStr(L"VSPOOF_EDITION_ID", cfg.editionId);
-    addStr(L"VSPOOF_EXTRA_FILES", cfg.extraSystemFiles);
-    addStr(L"VSPOOF_HOOK64", hook64Path.c_str());
-    addStr(L"VSPOOF_HOOK32", hook32Path.c_str());
-    addStr(L"VSPOOF_HELPER64", helper64Path.c_str());
-    addStr(L"VSPOOF_HELPER32", helper32Path.c_str());
+    addStr(L"VSPOOF_DISPLAY_VERSION", cfg.displayVersion, ARRAYSIZE(cfg.displayVersion));
+    addStr(L"VSPOOF_RELEASE_ID", cfg.releaseId, ARRAYSIZE(cfg.releaseId));
+    addStr(L"VSPOOF_PRODUCT_NAME", cfg.productName, ARRAYSIZE(cfg.productName));
+    addStr(L"VSPOOF_EDITION_ID", cfg.editionId, ARRAYSIZE(cfg.editionId));
+    addStr(L"VSPOOF_EXTRA_FILES", cfg.extraSystemFiles, ARRAYSIZE(cfg.extraSystemFiles));
+    addStr(L"VSPOOF_HOOK64", hook64Path.c_str(), hook64Path.size());
+    addStr(L"VSPOOF_HOOK32", hook32Path.c_str(), hook32Path.size());
+    addStr(L"VSPOOF_HELPER64", helper64Path.c_str(), helper64Path.size());
+    addStr(L"VSPOOF_HELPER32", helper32Path.c_str(), helper32Path.size());
 
     std::sort(entries.begin(), entries.end(), [](const std::wstring& a, const std::wstring& b) {
         const std::wstring ka = EnvKeyOf(a);
@@ -256,7 +267,14 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
         return 0;
     }
 
-    const std::wstring binDir = ResolveBinDirectory(config->binDirectory);
+    const std::wstring targetPathStr = BoundedWideString(config->targetPath, ARRAYSIZE(config->targetPath));
+    if (targetPathStr.empty())
+    {
+        result->win32Error = ERROR_INVALID_PARAMETER;
+        return 0;
+    }
+
+    const std::wstring binDir = ResolveBinDirectory(config->binDirectory, ARRAYSIZE(config->binDirectory));
     if (binDir.empty())
     {
         result->win32Error = ERROR_PATH_NOT_FOUND;
@@ -290,27 +308,30 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
         helper32Path
     );
 
+    const std::wstring argsStr = BoundedWideString(config->arguments, ARRAYSIZE(config->arguments));
+    const std::wstring workDirStr = BoundedWideString(config->workingDirectory, ARRAYSIZE(config->workingDirectory));
+
     std::wstring cmdLineStr;
     cmdLineStr.push_back(L'"');
-    cmdLineStr.append(config->targetPath);
+    cmdLineStr.append(targetPathStr);
     cmdLineStr.push_back(L'"');
-    if (config->arguments[0] != L'\0')
+    if (!argsStr.empty())
     {
         cmdLineStr.push_back(L' ');
-        cmdLineStr.append(config->arguments);
+        cmdLineStr.append(argsStr);
     }
 
     std::vector<wchar_t> cmdLineBuf(cmdLineStr.begin(), cmdLineStr.end());
     cmdLineBuf.push_back(L'\0');
 
-    LPCWSTR workDir = (config->workingDirectory[0] != L'\0') ? config->workingDirectory : nullptr;
+    LPCWSTR workDir = !workDirStr.empty() ? workDirStr.c_str() : nullptr;
 
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi = {};
 
     if (!CreateProcessW(
-            config->targetPath,
+            targetPathStr.c_str(),
             cmdLineBuf.data(),
             nullptr,
             nullptr,

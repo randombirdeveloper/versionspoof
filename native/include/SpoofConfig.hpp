@@ -319,6 +319,18 @@ public:
     {
         AcquireSRWLockExclusive(&s_lock);
         s_config = cfg;
+        if (cfg.versionStringWLen > 0u && cfg.versionStringWLen <= ARRAYSIZE(s_publishedVersionW))
+        {
+            std::memcpy(s_publishedVersionW, cfg.versionStringW, cfg.versionStringWLen * sizeof(wchar_t));
+            s_publishedVersionW[ARRAYSIZE(s_publishedVersionW) - 1] = L'\0';
+            s_publishedVersionWLen = cfg.versionStringWLen;
+        }
+        if (cfg.versionStringALen > 0u && cfg.versionStringALen <= ARRAYSIZE(s_publishedVersionA))
+        {
+            std::memcpy(s_publishedVersionA, cfg.versionStringA, cfg.versionStringALen);
+            s_publishedVersionA[ARRAYSIZE(s_publishedVersionA) - 1] = '\0';
+            s_publishedVersionALen = cfg.versionStringALen;
+        }
         ReleaseSRWLockExclusive(&s_lock);
     }
 
@@ -346,15 +358,16 @@ public:
         AcquireSRWLockShared(&s_lock);
         const bool ok = s_config.active &&
                         s_config.HasFlag(SpoofFlags::SpoofSystemFiles) &&
-                        s_config.versionStringWLen > 0u;
+                        s_publishedVersionWLen > 0u;
+        const UINT len = s_publishedVersionWLen;
+        ReleaseSRWLockShared(&s_lock);
         if (ok)
         {
             if (outStr)
-                *outStr = s_config.versionStringW;
+                *outStr = s_publishedVersionW;
             if (outLen)
-                *outLen = s_config.versionStringWLen;
+                *outLen = len;
         }
-        ReleaseSRWLockShared(&s_lock);
         return ok;
     }
 
@@ -363,21 +376,26 @@ public:
         AcquireSRWLockShared(&s_lock);
         const bool ok = s_config.active &&
                         s_config.HasFlag(SpoofFlags::SpoofSystemFiles) &&
-                        s_config.versionStringALen > 0u;
+                        s_publishedVersionALen > 0u;
+        const UINT len = s_publishedVersionALen;
+        ReleaseSRWLockShared(&s_lock);
         if (ok)
         {
             if (outStr)
-                *outStr = s_config.versionStringA;
+                *outStr = s_publishedVersionA;
             if (outLen)
-                *outLen = s_config.versionStringALen;
+                *outLen = len;
         }
-        ReleaseSRWLockShared(&s_lock);
         return ok;
     }
 
 private:
     static inline SRWLOCK s_lock = SRWLOCK_INIT;
     static inline SpoofConfig s_config = {};
+    static inline wchar_t s_publishedVersionW[64] = {};
+    static inline uint32_t s_publishedVersionWLen = 0u;
+    static inline char s_publishedVersionA[64] = {};
+    static inline uint32_t s_publishedVersionALen = 0u;
 };
 
 }

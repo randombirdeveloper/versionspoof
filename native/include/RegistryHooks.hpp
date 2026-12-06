@@ -350,12 +350,20 @@ private:
             sizeof(buffer),
             &returnLength
         );
-        if (!NT_SUCCESS(status))
+        if (!NT_SUCCESS(status) || returnLength < sizeof(ObjectNameInfo))
             return false;
 
         const auto* nameInfo = reinterpret_cast<const ObjectNameInfo*>(buffer);
         if (!nameInfo->Name.Buffer || nameInfo->Name.Length == 0u || (nameInfo->Name.Length & 1u) != 0u)
             return false;
+
+        const auto* namePtrBytes = reinterpret_cast<const BYTE*>(nameInfo->Name.Buffer);
+        if (namePtrBytes < buffer ||
+            static_cast<size_t>(namePtrBytes - buffer) > sizeof(buffer) ||
+            nameInfo->Name.Length > sizeof(buffer) - static_cast<size_t>(namePtrBytes - buffer))
+        {
+            return false;
+        }
 
         const size_t cch = nameInfo->Name.Length / sizeof(WCHAR);
         const WCHAR* str = nameInfo->Name.Buffer;
@@ -381,6 +389,12 @@ private:
         ULONG dataSize
     ) noexcept
     {
+        if (!resultLength || (outLength > 0u && !outBuffer) ||
+            (dataSize > 0u && !dataPtr) || (canonicalNameBytes > 0u && !canonicalName))
+        {
+            return kStatusBufferTooSmall;
+        }
+
         BYTE* out = static_cast<BYTE*>(outBuffer);
 
         switch (infoClass)
@@ -389,6 +403,8 @@ private:
         {
             static constexpr ULONG kHeaderSize =
                 static_cast<ULONG>(offsetof(KeyValuePartialInfo, Data));
+            if (dataSize > (UINT32_MAX - kHeaderSize))
+                return kStatusBufferTooSmall;
             const ULONG requiredSize = kHeaderSize + dataSize;
             *resultLength = requiredSize;
 
@@ -412,6 +428,8 @@ private:
         {
             static constexpr ULONG kHeaderSize =
                 static_cast<ULONG>(offsetof(KeyValuePartialInfoAlign64, Data));
+            if (dataSize > (UINT32_MAX - kHeaderSize))
+                return kStatusBufferTooSmall;
             const ULONG requiredSize = kHeaderSize + dataSize;
             *resultLength = requiredSize;
 
@@ -435,8 +453,12 @@ private:
         {
             static constexpr ULONG kHeaderSize =
                 static_cast<ULONG>(offsetof(KeyValueFullInfo, Name));
-            const ULONG nameEnd      = kHeaderSize + canonicalNameBytes;
-            const ULONG dataOffset   = (dataSize > 0u) ? ((nameEnd + 7u) & ~7u) : 0u;
+            if (canonicalNameBytes > (UINT32_MAX - kHeaderSize - 7u))
+                return kStatusBufferTooSmall;
+            const ULONG nameEnd    = kHeaderSize + canonicalNameBytes;
+            const ULONG dataOffset = (dataSize > 0u) ? ((nameEnd + 7u) & ~7u) : 0u;
+            if (dataSize > 0u && dataSize > (UINT32_MAX - dataOffset))
+                return kStatusBufferTooSmall;
             const ULONG requiredSize = (dataSize > 0u) ? (dataOffset + dataSize) : nameEnd;
             *resultLength = requiredSize;
 

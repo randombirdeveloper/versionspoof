@@ -272,9 +272,9 @@ private:
                StringUtils::EndsWithIA(subBlock, "\\ProductVersion");
     }
 
-    static inline void PatchVersionInfoBlock(LPVOID lpData, bool isAnsi, const SpoofConfig& cfg) noexcept
+    static inline void PatchVersionInfoBlock(LPVOID lpData, DWORD dwLen, bool isAnsi, const SpoofConfig& cfg) noexcept
     {
-        if (!lpData)
+        if (!lpData || dwLen < sizeof(VS_FIXEDFILEINFO))
             return;
 
         VS_FIXEDFILEINFO* pFixed = nullptr;
@@ -294,7 +294,14 @@ private:
             bFound = s_verQueryValueWOrig(lpData, L"\\", reinterpret_cast<LPVOID*>(&pFixed), &uLen);
         }
 
-        if (bFound && pFixed && uLen >= sizeof(VS_FIXEDFILEINFO) &&
+        const auto* baseBytes = static_cast<const BYTE*>(lpData);
+        const auto* fixedBytes = reinterpret_cast<const BYTE*>(pFixed);
+        const bool withinBounds =
+            fixedBytes >= baseBytes &&
+            static_cast<size_t>(fixedBytes - baseBytes) <= static_cast<size_t>(dwLen) &&
+            (static_cast<size_t>(dwLen) - static_cast<size_t>(fixedBytes - baseBytes)) >= sizeof(VS_FIXEDFILEINFO);
+
+        if (bFound && pFixed && withinBounds && uLen >= sizeof(VS_FIXEDFILEINFO) &&
             pFixed->dwSignature == VS_FFI_SIGNATURE)
         {
             const DWORD verMS = MAKELONG(cfg.minor, cfg.major);
@@ -316,6 +323,8 @@ private:
         LPVOID lpData
     )
     {
+        if (!s_getFileVersionInfoWOrig)
+            return FALSE;
         const BOOL bResult = s_getFileVersionInfoWOrig(lptstrFilename, dwHandle, dwLen, lpData);
         if (bResult && lpData)
         {
@@ -324,7 +333,7 @@ private:
                 cfg.HasFlag(SpoofFlags::SpoofSystemFiles) &&
                 IsTargetSystemFileW(lptstrFilename, cfg))
             {
-                PatchVersionInfoBlock(lpData, false, cfg);
+                PatchVersionInfoBlock(lpData, dwLen, false, cfg);
             }
             else
             {
@@ -342,6 +351,8 @@ private:
         LPVOID lpData
     )
     {
+        if (!s_getFileVersionInfoExWOrig)
+            return FALSE;
         const BOOL bResult = s_getFileVersionInfoExWOrig(dwFlags, lpwstrFilename, dwHandle, dwLen, lpData);
         if (bResult && lpData)
         {
@@ -350,7 +361,7 @@ private:
                 cfg.HasFlag(SpoofFlags::SpoofSystemFiles) &&
                 IsTargetSystemFileW(lpwstrFilename, cfg))
             {
-                PatchVersionInfoBlock(lpData, false, cfg);
+                PatchVersionInfoBlock(lpData, dwLen, false, cfg);
             }
             else
             {
@@ -367,6 +378,8 @@ private:
         LPVOID lpData
     )
     {
+        if (!s_getFileVersionInfoAOrig)
+            return FALSE;
         const BOOL bResult = s_getFileVersionInfoAOrig(lptstrFilename, dwHandle, dwLen, lpData);
         if (bResult && lpData)
         {
@@ -375,7 +388,7 @@ private:
                 cfg.HasFlag(SpoofFlags::SpoofSystemFiles) &&
                 IsTargetSystemFileA(lptstrFilename, cfg))
             {
-                PatchVersionInfoBlock(lpData, true, cfg);
+                PatchVersionInfoBlock(lpData, dwLen, true, cfg);
             }
             else
             {
@@ -393,6 +406,8 @@ private:
         LPVOID lpData
     )
     {
+        if (!s_getFileVersionInfoExAOrig)
+            return FALSE;
         const BOOL bResult = s_getFileVersionInfoExAOrig(dwFlags, lpwstrFilename, dwHandle, dwLen, lpData);
         if (bResult && lpData)
         {
@@ -401,7 +416,7 @@ private:
                 cfg.HasFlag(SpoofFlags::SpoofSystemFiles) &&
                 IsTargetSystemFileA(lpwstrFilename, cfg))
             {
-                PatchVersionInfoBlock(lpData, true, cfg);
+                PatchVersionInfoBlock(lpData, dwLen, true, cfg);
             }
             else
             {
@@ -418,6 +433,8 @@ private:
         PUINT puLen
     )
     {
+        if (!s_verQueryValueWOrig)
+            return FALSE;
         const BOOL bResult = s_verQueryValueWOrig(pBlock, lpSubBlock, lplpBuffer, puLen);
         if (bResult && IsTrackedBlock(pBlock) && IsVersionStringSubBlockW(lpSubBlock))
         {
@@ -441,6 +458,8 @@ private:
         PUINT puLen
     )
     {
+        if (!s_verQueryValueAOrig)
+            return FALSE;
         const BOOL bResult = s_verQueryValueAOrig(pBlock, lpSubBlock, lplpBuffer, puLen);
         if (bResult && IsTrackedBlock(pBlock) && IsVersionStringSubBlockA(lpSubBlock))
         {

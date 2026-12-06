@@ -111,6 +111,9 @@ private:
 
     static inline void ApplySpoofToOsVersionInfoW(LPOSVERSIONINFOW pInfo, const SpoofConfig& cfg) noexcept
     {
+        if (!pInfo || pInfo->dwOSVersionInfoSize < sizeof(OSVERSIONINFOW))
+            return;
+
         pInfo->dwMajorVersion = cfg.major;
         pInfo->dwMinorVersion = cfg.minor;
         pInfo->dwBuildNumber  = cfg.build;
@@ -139,6 +142,9 @@ private:
 
     static inline void ApplySpoofToOsVersionInfoA(LPOSVERSIONINFOA pInfo, const SpoofConfig& cfg) noexcept
     {
+        if (!pInfo || pInfo->dwOSVersionInfoSize < sizeof(OSVERSIONINFOA))
+            return;
+
         pInfo->dwMajorVersion = cfg.major;
         pInfo->dwMinorVersion = cfg.minor;
         pInfo->dwBuildNumber  = cfg.build;
@@ -272,7 +278,7 @@ private:
         size_t fieldCount = 0;
 
         auto pushField = [&](ULONG bit, ULONG actualVal, ULONG expectedVal) {
-            if (typeMask & bit)
+            if ((typeMask & bit) && fieldCount < ARRAYSIZE(fields))
             {
                 const BYTE cond = ExtractCondition(conditionMask, bit);
                 if (cond != 0)
@@ -390,6 +396,8 @@ private:
 
     static BOOL WINAPI GetVersionExW_hook(LPOSVERSIONINFOW lpVersionInformation)
     {
+        if (!s_getVersionExWOrig)
+            return FALSE;
         const BOOL bResult = s_getVersionExWOrig(lpVersionInformation);
         SpoofConfig cfg = {};
         if (bResult && lpVersionInformation && SpoofConfigStore::GetSnapshot(cfg))
@@ -401,6 +409,8 @@ private:
 
     static BOOL WINAPI GetVersionExA_hook(LPOSVERSIONINFOA lpVersionInformation)
     {
+        if (!s_getVersionExAOrig)
+            return FALSE;
         const BOOL bResult = s_getVersionExAOrig(lpVersionInformation);
         SpoofConfig cfg = {};
         if (bResult && lpVersionInformation && SpoofConfigStore::GetSnapshot(cfg))
@@ -412,6 +422,8 @@ private:
 
     static DWORD WINAPI GetVersion_hook(void)
     {
+        if (!s_getVersionOrig)
+            return 0u;
         DWORD dwVersion = s_getVersionOrig();
         SpoofConfig cfg = {};
         if (dwVersion && SpoofConfigStore::GetSnapshot(cfg))
@@ -426,6 +438,8 @@ private:
 
     static NTSTATUS NTAPI RtlGetVersion_hook(PRTL_OSVERSIONINFOW lpVersionInformation)
     {
+        if (!s_rtlGetVersionOrig)
+            return kStatusInvalidParameter;
         const NTSTATUS status = s_rtlGetVersionOrig(lpVersionInformation);
         SpoofConfig cfg = {};
         if (NT_SUCCESS(status) && lpVersionInformation && SpoofConfigStore::GetSnapshot(cfg))
@@ -437,7 +451,10 @@ private:
 
     static VOID NTAPI RtlGetNtVersionNumbers_hook(LPDWORD pMajor, LPDWORD pMinor, LPDWORD pBuild)
     {
-        s_rtlGetNtVersionNumbersOrig(pMajor, pMinor, pBuild);
+        if (s_rtlGetNtVersionNumbersOrig)
+        {
+            s_rtlGetNtVersionNumbersOrig(pMajor, pMinor, pBuild);
+        }
         SpoofConfig cfg = {};
         if (SpoofConfigStore::GetSnapshot(cfg))
         {

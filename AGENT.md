@@ -29,6 +29,17 @@
 - Use file-scoped namespaces, `sealed` classes by default, records for immutable value objects, primary constructors, collection expressions (`[]`), pattern matching, `System.Threading.Lock`, and `[LibraryImport]` source-generated P/Invoke where supported.
 - Native C++ targets `-std=c++23 -Wall -Wextra -Werror`.
 
+### 4. Native C++23 Memory Safety (Zero Memory Violations)
+- **Zero memory violations, zero undefined behavior (UB), zero leaks** across all files in `native/include/` and `native/src/`.
+- Validate every pointer, buffer length, and output pointer before dereferencing (`if (!ptr) return ...;`).
+- Never use unbounded string/memory functions (`wcscpy`, `strcpy`, `wcscat`, `strcat`, `sprintf`, `swprintf` without size). Always use bounded operations (`wcsnlen`, `strnlen`, `CopyWideTruncated`, `memcpy` with verified bounds).
+- Check for integer underflow/overflow on all pointer arithmetic, PE header offsets, registry buffer lengths, and `VirtualAllocEx` / `WriteProcessMemory` size calculations.
+- Verify every struct ABI boundary with `static_assert(sizeof(...))` and zero-initialize all structs (`= {}`) before use.
+- Protect all shared mutable state (tracked memory blocks, handles, configs) with `SRWLOCK` and release locks on every return path.
+- Ensure every Win32 `HANDLE`, `HKEY`, virtual memory allocation (`VirtualAllocEx` -> `VirtualFreeEx`), and memory protection change (`VirtualProtect`) is deterministically cleaned up / restored on both success and failure paths (RAII or strict cleanup).
+- Never return pointers to freed, stack-local, or unlocked mutable storage.
+- After any native change, rebuild all 5 native targets (`x64`/`x86` hook DLLs, helpers, bridge) via `native/build_native.ps1` with `-Wall -Wextra -Werror`.
+
 ### 4. Multi-Language Support (i18n)
 - **Zero hardcoded user-facing strings** in C# or XAML (including CLI `--help`, CLI parser errors, validation errors, file dialog filters, theme names, and diagnostics labels).
 - Every locale file in `src/VersionSpoof.Infrastructure/Locales/*.json` (`tr.json`, `en.json`, `de.json`, `fr.json`, `es.json`) MUST use proper UTF-8 native diacritics and maintain **100% key parity**.

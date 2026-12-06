@@ -45,12 +45,26 @@ public:
         if (hFile == INVALID_HANDLE_VALUE)
             return 0u;
 
+        LARGE_INTEGER fileSize = {};
+        if (!GetFileSizeEx(hFile, &fileSize) || fileSize.QuadPart < static_cast<LONGLONG>(sizeof(IMAGE_DOS_HEADER)))
+        {
+            CloseHandle(hFile);
+            return 0u;
+        }
+
         IMAGE_DOS_HEADER dosHeader = {};
         DWORD bytesRead = 0;
         if (!ReadFile(hFile, &dosHeader, sizeof(dosHeader), &bytesRead, nullptr) ||
             bytesRead != sizeof(dosHeader) ||
             dosHeader.e_magic != IMAGE_DOS_SIGNATURE ||
-            dosHeader.e_lfanew <= 0)
+            dosHeader.e_lfanew < static_cast<LONG>(sizeof(IMAGE_DOS_HEADER)))
+        {
+            CloseHandle(hFile);
+            return 0u;
+        }
+
+        const LONGLONG minNtTail = static_cast<LONGLONG>(sizeof(DWORD) + sizeof(IMAGE_FILE_HEADER));
+        if (static_cast<LONGLONG>(dosHeader.e_lfanew) > fileSize.QuadPart - minNtTail)
         {
             CloseHandle(hFile);
             return 0u;
@@ -153,7 +167,16 @@ public:
             return false;
         }
 
-        const size_t pathBytes = (wcslen(dllPath) + 1) * sizeof(wchar_t);
+        static constexpr size_t kMaxDllPathCch = 32767u;
+        const size_t pathLen = wcsnlen(dllPath, kMaxDllPathCch + 1u);
+        if (pathLen == 0u || pathLen > kMaxDllPathCch)
+        {
+            if (outWin32Error)
+                *outWin32Error = ERROR_FILENAME_EXCED_RANGE;
+            return false;
+        }
+
+        const size_t pathBytes = (pathLen + 1u) * sizeof(wchar_t);
         LPVOID remoteMem = VirtualAllocEx(
             hProcess,
             nullptr,
