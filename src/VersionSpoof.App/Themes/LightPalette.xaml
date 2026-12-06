@@ -1,28 +1,28 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
 
-    <Color x:Key="BgCanvasColor">#F1F5F9</Color>
+    <Color x:Key="BgCanvasColor">#F7F7F8</Color>
     <Color x:Key="BgChromeColor">#FFFFFF</Color>
-    <Color x:Key="BgCardColor">#FFFFFF</Color>
-    <Color x:Key="BgCardElevatedColor">#F8FAFC</Color>
-    <Color x:Key="BgInputColor">#F8FAFC</Color>
-    <Color x:Key="BgConsoleColor">#F8FAFC</Color>
-    <Color x:Key="BgPillColor">#EFF4FA</Color>
-    <Color x:Key="BgHoverColor">#E8EFF8</Color>
-    <Color x:Key="BgSelectedColor">#DBEAFE</Color>
-    <Color x:Key="BgSegmentBarColor">#EFF3F8</Color>
+    <Color x:Key="BgCardColor">#F7F7F8</Color>
+    <Color x:Key="BgCardElevatedColor">#FFFFFF</Color>
+    <Color x:Key="BgInputColor">#FFFFFF</Color>
+    <Color x:Key="BgConsoleColor">#FFFFFF</Color>
+    <Color x:Key="BgPillColor">#FFFFFF</Color>
+    <Color x:Key="BgHoverColor">#EDEFF4</Color>
+    <Color x:Key="BgSelectedColor">#E8EDF9</Color>
+    <Color x:Key="BgSegmentBarColor">#F2F3F6</Color>
 
-    <Color x:Key="BorderSubtleColor">#DCE4F0</Color>
-    <Color x:Key="BorderHoverColor">#B4C4DA</Color>
-    <Color x:Key="BorderFocusGlowColor">#332563EB</Color>
+    <Color x:Key="BorderSubtleColor">#D8DAE2</Color>
+    <Color x:Key="BorderHoverColor">#858B9D</Color>
+    <Color x:Key="BorderFocusGlowColor">#A4B6F0</Color>
 
-    <Color x:Key="AccentPrimaryColor">#2563EB</Color>
-    <Color x:Key="AccentPrimaryDarkColor">#1D4ED8</Color>
-    <Color x:Key="AccentPrimaryHoverColor">#3B82F6</Color>
-    <Color x:Key="AccentCyanColor">#0284C7</Color>
-    <Color x:Key="AccentSoftBgColor">#EFF6FF</Color>
-    <Color x:Key="AccentSoftBorderColor">#BFDBFE</Color>
-    <Color x:Key="AccentSoftTextColor">#1D4ED8</Color>
+    <Color x:Key="AccentPrimaryColor">#002FA7</Color>
+    <Color x:Key="AccentPrimaryDarkColor">#00217C</Color>
+    <Color x:Key="AccentPrimaryHoverColor">#143EB0</Color>
+    <Color x:Key="AccentCyanColor">#364979</Color>
+    <Color x:Key="AccentSoftBgColor">#E8EDF9</Color>
+    <Color x:Key="AccentSoftBorderColor">#B9C7ED</Color>
+    <Color x:Key="AccentSoftTextColor">#002F94</Color>
 
     <Color x:Key="SuccessColor">#059669</Color>
     <Color x:Key="SuccessHoverColor">#10B981</Color>
@@ -42,9 +42,9 @@
     <Color x:Key="DangerSoftBorderColor">#FECACA</Color>
     <Color x:Key="DangerSoftTextColor">#B91C1C</Color>
 
-    <Color x:Key="TextPrimaryColor">#0F172A</Color>
-    <Color x:Key="TextSecondaryColor">#475569</Color>
-    <Color x:Key="TextMutedColor">#64748B</Color>
+    <Color x:Key="TextPrimaryColor">#242833</Color>
+    <Color x:Key="TextSecondaryColor">#505667</Color>
+    <Color x:Key="TextMutedColor">#555C6E</Color>
     <Color x:Key="TextOnAccentColor">#FFFFFF</Color>
 
     <Color x:Key="ToggleOffTrackColor">#CBD5E1</Color>
@@ -76,22 +76,6 @@
     <SolidColorBrush x:Key="AccentSoftBgBrush" Color="{StaticResource AccentSoftBgColor}" />
     <SolidColorBrush x:Key="AccentSoftBorderBrush" Color="{StaticResource AccentSoftBorderColor}" />
     <SolidColorBrush x:Key="AccentSoftTextBrush" Color="{StaticResource AccentSoftTextColor}" />
-
-    <LinearGradientBrush x:Key="AccentGradientBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#2563EB" Offset="0" />
-        <GradientStop Color="#1D4ED8" Offset="1" />
-    </LinearGradientBrush>
-
-    <LinearGradientBrush x:Key="AccentGradientHoverBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#3B82F6" Offset="0" />
-        <GradientStop Color="#2563EB" Offset="1" />
-    </LinearGradientBrush>
-
-    <LinearGradientBrush x:Key="BrandBadgeBrush" StartPoint="0,0" EndPoint="1,1">
-        <GradientStop Color="#2563EB" Offset="0" />
-        <GradientStop Color="#1D4ED8" Offset="0.55" />
-        <GradientStop Color="#0284C7" Offset="1" />
-    </LinearGradientBrush>
 
     <SolidColorBrush x:Key="SuccessBrush" Color="{StaticResource SuccessColor}" />
     <SolidColorBrush x:Key="SuccessHoverBrush" Color="{StaticResource SuccessHoverColor}" />

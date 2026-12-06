@@ -26,6 +26,9 @@ public sealed class SpoofProfile
 
     public string VersionString => string.Create(CultureInfo.InvariantCulture, $"{Major}.{Minor}.{Build}.{Revision}");
 
+    public bool StartsCommandSession() =>
+        TargetScope == TargetScope.AllApplications && string.IsNullOrWhiteSpace(TargetPath);
+
     public SpoofProfile Clone() => new()
     {
         Name = Name,

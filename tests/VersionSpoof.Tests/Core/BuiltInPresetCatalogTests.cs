@@ -25,6 +25,19 @@ public sealed class BuiltInPresetCatalogTests
     [InlineData("WIN11_25H2", 26200u, "25H2")]
     [InlineData(" winserver_2025 ", 26100u, "24H2")]
     [InlineData("win7_sp1", 7601u, "")]
+    [InlineData("win11_26h2", 26300u, "26H2")]
+    [InlineData("win11_26h1", 28000u, "26H1")]
+    [InlineData("win11_ltsc2024", 26100u, "24H2")]
+    [InlineData("win11_21h2", 22000u, "21H2")]
+    [InlineData("win10_21h2", 19044u, "21H2")]
+    [InlineData("win10_21h1", 19043u, "21H1")]
+    [InlineData("win10_20h2", 19042u, "20H2")]
+    [InlineData("win10_2004", 19041u, "")]
+    [InlineData("win10_1909", 18363u, "")]
+    [InlineData("win10_ltsc2019", 17763u, "")]
+    [InlineData("winserver_2022", 20348u, "21H2")]
+    [InlineData("winserver_2019", 17763u, "")]
+    [InlineData("winserver_2016", 14393u, "")]
     public void GetByIdResolvesCaseInsensitiveAndTrimmed(string id, uint expectedBuild, string expectedDisplayVersion)
     {
         var preset = _catalog.GetById(id);

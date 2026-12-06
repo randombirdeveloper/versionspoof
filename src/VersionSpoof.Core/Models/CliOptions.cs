@@ -5,6 +5,15 @@ public sealed class CliOptions
     public bool HasCliIntent { get; set; }
     public bool ShowHelp { get; set; }
     public bool RunVerificationTest { get; set; }
+    public string? GlobalOperation { get; set; }
+    public bool GlobalAllSessions { get; set; }
+    public bool GlobalIncludeExisting { get; set; }
+    public List<string> GlobalExcludedPaths { get; } = [];
+    public List<string> GlobalIfeoTargets { get; } = [];
+    public List<string> GlobalAppRuleSpecs { get; } = [];
+    public bool GlobalOnlyMatchingRules { get; set; }
+    public bool GlobalPersist { get; set; }
+    public bool StartSession { get; set; }
     public bool ListPresets { get; set; }
     public bool ListProfiles { get; set; }
     public string? ProfileName { get; set; }

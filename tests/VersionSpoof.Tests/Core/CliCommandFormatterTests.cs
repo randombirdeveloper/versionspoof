@@ -24,7 +24,7 @@ public sealed class CliCommandFormatterTests
 
         var command = _formatter.FormatCommand(profile);
 
-        Assert.Equal("VersionSpoof.exe --preset win11_25h2", command);
+        Assert.Equal("VersionSpoof.exe --preset win11_25h2 --session", command);
     }
 
     [Fact]

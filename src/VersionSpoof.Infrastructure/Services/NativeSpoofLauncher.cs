@@ -8,9 +8,17 @@ using VersionSpoof.Infrastructure.Interop;
 
 namespace VersionSpoof.Infrastructure.Services;
 
-public sealed class NativeSpoofLauncher(ILocalizationService localization, string? binDirectory = null) : ISpoofLauncher
+public sealed class NativeSpoofLauncher : ISpoofLauncher
 {
-    private readonly string _binDirectory = (binDirectory ?? AppContext.BaseDirectory).TrimEnd('\\', '/');
+    private readonly ILocalizationService _localization;
+    private readonly string _binDirectory;
+
+    public NativeSpoofLauncher(ILocalizationService localization, string? binDirectory = null)
+    {
+        _localization = localization;
+        _binDirectory = (binDirectory ?? EmbeddedRuntimeExtractor.ResolveRuntimeDirectory()).TrimEnd('\\', '/');
+        NativeBridgeMethods.ConfigureBridgeDirectory(_binDirectory);
+    }
 
     public int DetectPeArchitecture(string exePath)
     {
@@ -69,11 +77,12 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
         var bridgePath = Path.Combine(_binDirectory, NativeBridgeMethods.BridgeDllName);
         if (!File.Exists(bridgePath))
         {
-            return LaunchResult.Failed(localization.Format("Error_BridgeMissing", bridgePath));
+            return LaunchResult.Failed(_localization.Format("Error_BridgeMissing", bridgePath));
         }
 
         var effectiveProfile = profile;
-        if (profile.TargetScope == TargetScope.AllApplications && string.IsNullOrWhiteSpace(profile.TargetPath))
+        var startsSession = profile.StartsCommandSession();
+        if (startsSession)
         {
             effectiveProfile = profile.Clone();
             effectiveProfile.TargetPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
@@ -85,7 +94,7 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
 
         if (string.IsNullOrWhiteSpace(effectiveProfile.TargetPath) || !File.Exists(effectiveProfile.TargetPath))
         {
-            return LaunchResult.Failed(localization.GetString("Validation_TargetNotFound"));
+            return LaunchResult.Failed(_localization.GetString("Validation_TargetNotFound"));
         }
 
         int arch;
@@ -95,17 +104,17 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return LaunchResult.Failed(localization.Format("Error_BridgeLoadFailed", ex.Message));
+            return LaunchResult.Failed(_localization.Format("Error_BridgeLoadFailed", ex.Message));
         }
 
         if (arch != 32 && arch != 64)
         {
-            return LaunchResult.Failed(localization.GetString("Error_InvalidPe"));
+            return LaunchResult.Failed(_localization.GetString("Error_InvalidPe"));
         }
 
         if (!HasHookDllForArchitecture(arch, out var expectedHookName))
         {
-            return LaunchResult.Failed(localization.Format("Error_HookDllMissing", expectedHookName));
+            return LaunchResult.Failed(_localization.Format("Error_HookDllMissing", expectedHookName));
         }
 
         var workingDirectory = string.IsNullOrWhiteSpace(effectiveProfile.WorkingDirectory)
@@ -113,6 +122,10 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
             : effectiveProfile.WorkingDirectory;
 
         var config = BuildNativeConfig(effectiveProfile, workingDirectory, _binDirectory);
+        if (startsSession)
+        {
+            config.Flags |= NativeLaunchConfig.NewConsoleFlag;
+        }
 
         try
         {
@@ -131,16 +144,16 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
 
             var win32Message = nativeResult.Win32Error != 0
                 ? new Win32Exception((int)nativeResult.Win32Error).Message
-                : localization.GetString("Error_NativeLaunchFailed");
+                : _localization.GetString("Error_NativeLaunchFailed");
 
             return LaunchResult.Failed(
-                localization.Format("Error_LaunchWin32", nativeResult.Win32Error, win32Message),
+                _localization.Format("Error_LaunchWin32", nativeResult.Win32Error, win32Message),
                 nativeResult.Win32Error,
                 nativeResult.TargetArch != 0 ? nativeResult.TargetArch : (uint)arch);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
-            return LaunchResult.Failed(localization.Format("Error_BridgeLoadFailed", ex.Message));
+            return LaunchResult.Failed(_localization.Format("Error_BridgeLoadFailed", ex.Message));
         }
     }
 
@@ -244,7 +257,7 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
             return machine switch
             {
                 0x8664 => 64,
-                0xAA64 => 64,
+                0xAA64 => 0,
                 0x014C => 32,
                 _ => 0
             };

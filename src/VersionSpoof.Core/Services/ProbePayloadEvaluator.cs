@@ -19,20 +19,34 @@ public sealed class ProbePayloadEvaluator(ILocalizationService localization) : I
             expectedOs,
             actualOs,
             string.Equals(expectedOs, actualOs, StringComparison.OrdinalIgnoreCase),
-            !pebEnabled));
+            !pebEnabled)
+        {
+            Unavailable = payload.OsMajor <= 0 || payload.OsBuild <= 0
+        });
 
-        var expectedNtos = string.Create(CultureInfo.InvariantCulture, $"{profile.Major}.{profile.Minor}.{profile.Build}.{profile.Revision}");
-        var actualNtos = string.Create(CultureInfo.InvariantCulture, $"{payload.NtosMajor}.{payload.NtosMinor}.{payload.NtosBuild}.{payload.NtosPrivate}");
+        var hasOsRevision = payload.OsRevision > 0;
+        checks.Add(new ProbeCheckItem(
+            localization.GetString("Verify_Layer_OsRevision"),
+            profile.Revision.ToString(CultureInfo.InvariantCulture),
+            hasOsRevision ? payload.OsRevision.ToString(CultureInfo.InvariantCulture) : string.Empty,
+            hasOsRevision && payload.OsRevision == profile.Revision,
+            !pebEnabled || !hasOsRevision)
+        {
+            Unavailable = !hasOsRevision
+        });
+
+        var fileVersion = ReadFileVersion(payload);
         var filesEnabled = flags.HasFlag(SpoofLayerFlags.SpoofSystemFiles);
-        var ntosMatch = string.Equals(expectedNtos, actualNtos, StringComparison.OrdinalIgnoreCase) ||
-                        (!string.IsNullOrWhiteSpace(payload.NtosFileVersion) &&
-                         payload.NtosFileVersion.StartsWith(expectedNtos, StringComparison.OrdinalIgnoreCase));
         checks.Add(new ProbeCheckItem(
             localization.GetString("Verify_Layer_Ntoskrnl"),
-            expectedNtos,
-            string.IsNullOrWhiteSpace(payload.NtosFileVersion) ? actualNtos : payload.NtosFileVersion,
-            ntosMatch,
-            !filesEnabled));
+            profile.VersionString,
+            fileVersion?.ToString(4) ?? string.Empty,
+            fileVersion is not null && fileVersion.Major == profile.Major && fileVersion.Minor == profile.Minor &&
+                fileVersion.Build == profile.Build && fileVersion.Revision == profile.Revision,
+            !filesEnabled)
+        {
+            Unavailable = fileVersion is null
+        });
 
         var regEnabled = flags.HasFlag(SpoofLayerFlags.SpoofRegistry);
         var expectedBuild = profile.Build.ToString(CultureInfo.InvariantCulture);
@@ -41,7 +55,10 @@ public sealed class ProbePayloadEvaluator(ILocalizationService localization) : I
             expectedBuild,
             payload.RegCurrentBuild ?? string.Empty,
             string.Equals(expectedBuild, payload.RegCurrentBuild?.Trim(), StringComparison.OrdinalIgnoreCase),
-            !regEnabled));
+            !regEnabled)
+        {
+            Unavailable = string.IsNullOrWhiteSpace(payload.RegCurrentBuild)
+        });
 
         var expectedUbr = profile.Revision.ToString(CultureInfo.InvariantCulture);
         checks.Add(new ProbeCheckItem(
@@ -49,27 +66,15 @@ public sealed class ProbePayloadEvaluator(ILocalizationService localization) : I
             expectedUbr,
             payload.RegUbr ?? string.Empty,
             string.Equals(expectedUbr, payload.RegUbr?.Trim(), StringComparison.OrdinalIgnoreCase),
-            !regEnabled));
-
-        if (!string.IsNullOrWhiteSpace(profile.DisplayVersion))
+            !regEnabled)
         {
-            checks.Add(new ProbeCheckItem(
-                localization.GetString("Verify_Layer_RegDisplayVersion"),
-                profile.DisplayVersion,
-                payload.RegDisplayVersion ?? string.Empty,
-                string.Equals(profile.DisplayVersion, payload.RegDisplayVersion?.Trim(), StringComparison.OrdinalIgnoreCase),
-                !regEnabled));
-        }
+            Unavailable = string.IsNullOrWhiteSpace(payload.RegUbr)
+        });
 
-        if (!string.IsNullOrWhiteSpace(profile.ProductName))
-        {
-            checks.Add(new ProbeCheckItem(
-                localization.GetString("Verify_Layer_RegProductName"),
-                profile.ProductName,
-                payload.RegProductName ?? string.Empty,
-                string.Equals(profile.ProductName, payload.RegProductName?.Trim(), StringComparison.OrdinalIgnoreCase),
-                !regEnabled));
-        }
+        AddRegistryCheck("Verify_Layer_RegDisplayVersion", profile.DisplayVersion, payload.RegDisplayVersion);
+        AddRegistryCheck("Verify_Layer_RegProductName", profile.ProductName, payload.RegProductName);
+        AddRegistryCheck("Verify_Layer_RegReleaseId", profile.ReleaseId, payload.RegReleaseId);
+        AddRegistryCheck("Verify_Layer_RegEditionId", profile.EditionId, payload.RegEditionId);
 
         var brandingEnabled = flags.HasFlag(SpoofLayerFlags.SpoofBranding) && profile.DeviceFamily > 0;
         checks.Add(new ProbeCheckItem(
@@ -79,8 +84,93 @@ public sealed class ProbePayloadEvaluator(ILocalizationService localization) : I
                 ? payload.DeviceFamily.ToString(CultureInfo.InvariantCulture)
                 : localization.GetString("Value_NotAvailable"),
             payload.DeviceFamily == (int)profile.DeviceFamily,
-            !brandingEnabled));
+            !brandingEnabled)
+        {
+            Unavailable = payload.DeviceFamily < 0
+        });
+
+        if (payload.WmiVersion is not null)
+        {
+            var actualWmiVersion = payload.WmiVersion.Trim();
+            checks.Add(new ProbeCheckItem(
+                localization.GetString("Verify_Layer_WmiVersion"),
+                expectedOs,
+                actualWmiVersion,
+                string.Equals(expectedOs, actualWmiVersion, StringComparison.OrdinalIgnoreCase),
+                !pebEnabled)
+            {
+                Unavailable = actualWmiVersion.Length == 0
+            });
+        }
+
+        if (payload.WmiCaption is not null && !string.IsNullOrWhiteSpace(profile.ProductName))
+        {
+            var trimmedProduct = profile.ProductName.Trim();
+            var expectedCaption = trimmedProduct.StartsWith("Microsoft ", StringComparison.OrdinalIgnoreCase)
+                ? trimmedProduct
+                : "Microsoft " + trimmedProduct;
+            var actualCaption = payload.WmiCaption.Trim();
+            checks.Add(new ProbeCheckItem(
+                localization.GetString("Verify_Layer_WmiCaption"),
+                expectedCaption,
+                actualCaption,
+                string.Equals(expectedCaption, actualCaption, StringComparison.OrdinalIgnoreCase),
+                !flags.HasFlag(SpoofLayerFlags.SpoofBranding))
+            {
+                Unavailable = actualCaption.Length == 0
+            });
+        }
+
+        if (payload.ChildCmdVer is not null)
+        {
+            var actualCmdVer = payload.ChildCmdVer.Trim();
+            checks.Add(new ProbeCheckItem(
+                localization.GetString("Verify_Layer_ChildCmdVer"),
+                expectedOs,
+                actualCmdVer,
+                actualCmdVer.Contains(expectedOs, StringComparison.OrdinalIgnoreCase),
+                !flags.HasFlag(SpoofLayerFlags.PropagateToChildren))
+            {
+                Unavailable = actualCmdVer.Length == 0
+            });
+        }
 
         return checks;
+
+        void AddRegistryCheck(string nameKey, string expected, string? observed)
+        {
+            if (string.IsNullOrWhiteSpace(expected))
+            {
+                return;
+            }
+
+            var actual = observed?.Trim() ?? string.Empty;
+            checks.Add(new ProbeCheckItem(
+                localization.GetString(nameKey),
+                expected.Trim(),
+                actual,
+                string.Equals(expected.Trim(), actual, StringComparison.OrdinalIgnoreCase),
+                !regEnabled)
+            {
+                Unavailable = actual.Length == 0
+            });
+        }
+    }
+
+    private static Version? ReadFileVersion(ProbePayload payload)
+    {
+        if (payload.NtosMajor > 0 && payload.NtosMinor >= 0 && payload.NtosBuild > 0 && payload.NtosPrivate >= 0)
+        {
+            return new Version(payload.NtosMajor, payload.NtosMinor, payload.NtosBuild, payload.NtosPrivate);
+        }
+
+        var versionText = payload.NtosFileVersion?.Trim();
+        var suffix = versionText?.IndexOfAny([' ', '\t', '(']) ?? -1;
+        if (suffix >= 0)
+        {
+            versionText = versionText![..suffix];
+        }
+
+        return Version.TryParse(versionText, out var version) && version.Revision >= 0 ? version : null;
     }
 }

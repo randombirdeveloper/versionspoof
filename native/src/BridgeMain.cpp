@@ -40,6 +40,8 @@ struct NativeLaunchResult {
 };
 
 static_assert(sizeof(NativeLaunchConfig) == 8852);
+
+constexpr uint32_t NewConsoleFlag = 1u << 31;
 static_assert(sizeof(NativeLaunchResult) == 20);
 
 std::wstring BoundedWideString(const wchar_t* src, size_t maxCap)
@@ -151,7 +153,7 @@ std::vector<wchar_t> BuildChildEnvironmentBlock(
     addUInt(L"VSPOOF_REVISION", cfg.revision);
     addUInt(L"VSPOOF_SP", cfg.servicePack);
     addUInt(L"VSPOOF_DEVICE_FAMILY", cfg.deviceFamily);
-    addUInt(L"VSPOOF_FLAGS", cfg.flags);
+    addUInt(L"VSPOOF_FLAGS", cfg.flags & ~NewConsoleFlag);
 
     addStr(L"VSPOOF_DISPLAY_VERSION", cfg.displayVersion, ARRAYSIZE(cfg.displayVersion));
     addStr(L"VSPOOF_RELEASE_ID", cfg.releaseId, ARRAYSIZE(cfg.releaseId));
@@ -294,7 +296,12 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
     injectCfg.revision     = config->revision;
     injectCfg.servicePack  = config->servicePack;
     injectCfg.deviceFamily = config->deviceFamily;
-    injectCfg.flags        = config->flags;
+    injectCfg.flags        = config->flags & ~NewConsoleFlag;
+    vspoof::StringUtils::CopyWideTruncated(injectCfg.displayVersion, ARRAYSIZE(injectCfg.displayVersion), config->displayVersion);
+    vspoof::StringUtils::CopyWideTruncated(injectCfg.releaseId, ARRAYSIZE(injectCfg.releaseId), config->releaseId);
+    vspoof::StringUtils::CopyWideTruncated(injectCfg.productName, ARRAYSIZE(injectCfg.productName), config->productName);
+    vspoof::StringUtils::CopyWideTruncated(injectCfg.editionId, ARRAYSIZE(injectCfg.editionId), config->editionId);
+    vspoof::StringUtils::CopyWideTruncated(injectCfg.extraSystemFiles, ARRAYSIZE(injectCfg.extraSystemFiles), config->extraSystemFiles);
     vspoof::StringUtils::CopyWideTruncated(injectCfg.hook64Path, ARRAYSIZE(injectCfg.hook64Path), hook64Path.c_str());
     vspoof::StringUtils::CopyWideTruncated(injectCfg.hook32Path, ARRAYSIZE(injectCfg.hook32Path), hook32Path.c_str());
     vspoof::StringUtils::CopyWideTruncated(injectCfg.helper64Path, ARRAYSIZE(injectCfg.helper64Path), helper64Path.c_str());
@@ -329,6 +336,8 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
     STARTUPINFOW si = {};
     si.cb = sizeof(si);
     PROCESS_INFORMATION pi = {};
+    const DWORD creationFlags = CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT |
+        ((config->flags & NewConsoleFlag) != 0u ? CREATE_NEW_CONSOLE : 0u);
 
     if (!CreateProcessW(
             targetPathStr.c_str(),
@@ -336,7 +345,7 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
             nullptr,
             nullptr,
             FALSE,
-            CREATE_SUSPENDED | CREATE_UNICODE_ENVIRONMENT,
+            creationFlags,
             envBlock.data(),
             workDir,
             &si,

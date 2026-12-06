@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Globalization;
+using System.Reflection;
 using System.Text.Json;
 using VersionSpoof.Core.Interfaces;
 
@@ -12,8 +13,15 @@ public sealed class JsonLocalizationService : ILocalizationService, INotifyPrope
 
     public JsonLocalizationService(string? localesDirectory = null, string? preferredLanguage = null)
     {
-        var directory = localesDirectory ?? Path.Combine(AppContext.BaseDirectory, "Locales");
-        LoadCatalogs(directory);
+        if (localesDirectory is null)
+        {
+            LoadEmbeddedCatalogs();
+            LoadCatalogs(Path.Combine(AppContext.BaseDirectory, "Locales"));
+        }
+        else
+        {
+            LoadCatalogs(localesDirectory);
+        }
 
         var defaultLanguage = DetermineInitialLanguage(preferredLanguage);
         if (_catalogs.ContainsKey(defaultLanguage))
@@ -122,6 +130,45 @@ public sealed class JsonLocalizationService : ILocalizationService, INotifyPrope
         PropertyChanged?.Invoke(this, new PropertyChangedEventArgs("Item[]"));
         LanguageChanged?.Invoke(this, EventArgs.Empty);
         return true;
+    }
+
+    private void LoadEmbeddedCatalogs()
+    {
+        const string prefix = "VersionSpoof.Locales.";
+        const string suffix = ".json";
+        var assembly = typeof(JsonLocalizationService).Assembly;
+        foreach (var resourceName in assembly.GetManifestResourceNames())
+        {
+            if (!resourceName.StartsWith(prefix, StringComparison.OrdinalIgnoreCase) ||
+                !resourceName.EndsWith(suffix, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            var code = resourceName[prefix.Length..^suffix.Length].Trim().ToLowerInvariant();
+            if (string.IsNullOrWhiteSpace(code))
+            {
+                continue;
+            }
+
+            try
+            {
+                using var stream = assembly.GetManifestResourceStream(resourceName);
+                if (stream is null)
+                {
+                    continue;
+                }
+
+                var entries = JsonSerializer.Deserialize<Dictionary<string, string>>(stream);
+                if (entries is not null)
+                {
+                    _catalogs[code] = new Dictionary<string, string>(entries, StringComparer.OrdinalIgnoreCase);
+                }
+            }
+            catch
+            {
+            }
+        }
     }
 
     private void LoadCatalogs(string directory)

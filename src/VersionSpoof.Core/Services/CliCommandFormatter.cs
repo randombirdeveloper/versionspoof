@@ -87,7 +87,15 @@ public sealed class CliCommandFormatter(IPresetCatalog presetCatalog) : ICliComm
         {
             sb.Append(" --no-branding");
         }
-        if (!profile.Flags.HasFlag(SpoofLayerFlags.PropagateToChildren))
+        if (profile.TargetScope == TargetScope.MachineWide)
+        {
+            sb.Append(" --global");
+        }
+        else if (profile.StartsCommandSession())
+        {
+            sb.Append(" --session");
+        }
+        else if (!profile.Flags.HasFlag(SpoofLayerFlags.PropagateToChildren))
         {
             sb.Append(" --no-children");
         }

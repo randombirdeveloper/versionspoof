@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Text.Json;
@@ -18,15 +19,16 @@ public sealed class LiveVerificationService(
 
     public Task<ProbeReport> RunLiveProbeAsync(SpoofProfile profile, CancellationToken cancellationToken = default)
     {
-        return Task.Run(() => ExecuteProbe(profile, cancellationToken), cancellationToken);
+        return Task.Run(() => ExecuteProbeAsync(profile, cancellationToken), cancellationToken);
     }
 
-    private ProbeReport ExecuteProbe(SpoofProfile profile, CancellationToken cancellationToken)
+    private async Task<ProbeReport> ExecuteProbeAsync(SpoofProfile profile, CancellationToken cancellationToken)
     {
         var token = Guid.NewGuid().ToString("N");
         var tempDir = Path.GetTempPath();
         var scriptPath = Path.Combine(tempDir, $"vs_probe_{token}.ps1");
         var outputPath = Path.Combine(tempDir, $"vs_probe_{token}.json");
+        var baselinePath = Path.Combine(tempDir, $"vs_probe_{token}_baseline.json");
 
         try
         {
@@ -41,7 +43,11 @@ public sealed class LiveVerificationService(
                 psPath = "powershell.exe";
             }
 
+            var (baselinePayload, baselineError) = await ReadBaselineAsync(psPath, baselinePath, cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+
             var probeProfile = profile.Clone();
+            probeProfile.TargetScope = TargetScope.SpecificApplication;
             probeProfile.TargetPath = psPath;
             probeProfile.Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{scriptPath}\"";
             probeProfile.WorkingDirectory = tempDir;
@@ -79,11 +85,39 @@ public sealed class LiveVerificationService(
             }
 
             var checks = payloadEvaluator.Evaluate(profile, payload);
-            var allPassed = checks.All(c => c.Passed || c.Skipped);
+            if (baselinePayload is not null)
+            {
+                var baselineChecks = payloadEvaluator.Evaluate(profile, baselinePayload);
+                var baselineByLayer = new Dictionary<string, ProbeCheckItem>(StringComparer.Ordinal);
+                foreach (var baseline in baselineChecks)
+                {
+                    baselineByLayer.TryAdd(baseline.LayerName, baseline);
+                }
+
+                checks = checks.Select((check, index) =>
+                {
+                    if (baselineByLayer.TryGetValue(check.LayerName, out var baseline))
+                    {
+                        return check with { BaselineValue = baseline.Unavailable ? null : baseline.ActualValue };
+                    }
+
+                    if (index < baselineChecks.Count)
+                    {
+                        var fallback = baselineChecks[index];
+                        return check with { BaselineValue = fallback.Unavailable ? null : fallback.ActualValue };
+                    }
+
+                    return check;
+                }).ToArray();
+            }
+
+            var allPassed = checks.Any(c => c.Passed && !c.Skipped && !c.Unavailable) &&
+                checks.All(c => c.Skipped || c.Passed && !c.Unavailable);
 
             return new ProbeReport
             {
                 Success = allPassed,
+                BaselineError = baselineError,
                 RawOutput = rawJson,
                 Checks = checks
             };
@@ -104,7 +138,70 @@ public sealed class LiveVerificationService(
         {
             TryDelete(scriptPath);
             TryDelete(outputPath);
+            TryDelete(baselinePath);
         }
+    }
+
+    private async Task<(ProbePayload? Payload, string Error)> ReadBaselineAsync(
+        string executable, string outputPath, CancellationToken cancellationToken)
+    {
+        if (!Path.IsPathFullyQualified(executable))
+        {
+            return (null, localization.GetString("Verify_BaselineUnavailable"));
+        }
+
+        var startInfo = new ProcessStartInfo(executable)
+        {
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+        foreach (var argument in new[] { "-NoProfile", "-NonInteractive", "-Command", BuildProbeScript(outputPath) })
+        {
+            startInfo.ArgumentList.Add(argument);
+        }
+
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(30));
+        try
+        {
+            using var process = Process.Start(startInfo);
+            if (process is null)
+            {
+                return (null, localization.GetString("Verify_BaselineUnavailable"));
+            }
+
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                if (!process.HasExited)
+                {
+                    process.Kill(entireProcessTree: true);
+                    await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                }
+
+                throw;
+            }
+
+            if (process.ExitCode == 0 && File.Exists(outputPath))
+            {
+                var json = await File.ReadAllTextAsync(outputPath, cancellationToken).ConfigureAwait(false);
+                var payload = JsonSerializer.Deserialize<ProbePayload>(json, JsonOptions);
+                if (payload is not null)
+                {
+                    return (payload, string.Empty);
+                }
+            }
+        }
+        catch (Exception ex) when (ex is OperationCanceledException or IOException or UnauthorizedAccessException
+            or System.ComponentModel.Win32Exception or InvalidOperationException or JsonException)
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+
+        return (null, localization.GetString("Verify_BaselineUnavailable"));
     }
 
     private static string BuildProbeScript(string outputPath)
@@ -123,6 +220,19 @@ public sealed class LiveVerificationService(
         sb.AppendLine("  [VsProbe.Native]::RtlGetDeviceFamilyInfoEnum([ref]$uap, [ref]$fam, [ref]$form)");
         sb.AppendLine("  $devFamily = [int]$fam");
         sb.AppendLine("} catch {}");
+        sb.AppendLine("$wmiVersion = ''");
+        sb.AppendLine("$wmiCaption = ''");
+        sb.AppendLine("try {");
+        sb.AppendLine("  $wmi = Get-WmiObject Win32_OperatingSystem");
+        sb.AppendLine("  if ($null -ne $wmi) {");
+        sb.AppendLine("    $wmiVersion = [string]$wmi.Version");
+        sb.AppendLine("    $wmiCaption = [string]$wmi.Caption");
+        sb.AppendLine("  }");
+        sb.AppendLine("} catch {}");
+        sb.AppendLine("$cmdVer = ''");
+        sb.AppendLine("try {");
+        sb.AppendLine("  $cmdVer = (& cmd.exe /c ver | Out-String).Trim()");
+        sb.AppendLine("} catch {}");
         sb.AppendLine("$data = [ordered]@{");
         sb.AppendLine("  OsMajor = $os.Major");
         sb.AppendLine("  OsMinor = $os.Minor");
@@ -140,6 +250,9 @@ public sealed class LiveVerificationService(
         sb.AppendLine("  RegReleaseId = [string]$reg.ReleaseId");
         sb.AppendLine("  RegEditionId = [string]$reg.EditionID");
         sb.AppendLine("  DeviceFamily = $devFamily");
+        sb.AppendLine("  WmiVersion = $wmiVersion");
+        sb.AppendLine("  WmiCaption = $wmiCaption");
+        sb.AppendLine("  ChildCmdVer = $cmdVer");
         sb.AppendLine("}");
         sb.AppendLine(CultureInfo.InvariantCulture, $"$data | ConvertTo-Json -Depth 4 | Set-Content -Path '{escapedOutput}' -Encoding UTF8");
         return sb.ToString();

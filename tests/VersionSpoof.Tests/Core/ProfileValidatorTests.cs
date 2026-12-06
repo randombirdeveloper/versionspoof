@@ -12,7 +12,7 @@ public sealed class ProfileValidatorTests
 
     public ProfileValidatorTests()
     {
-        _validator = new ProfileValidator(_fileSystem);
+        _validator = new ProfileValidator(_fileSystem, new BuiltInPresetCatalog());
     }
 
     [Fact]
@@ -98,5 +98,37 @@ public sealed class ProfileValidatorTests
 
         Assert.False(result.IsValid);
         Assert.Contains(result.Errors, e => e.FieldKey == "Field_TargetPath" && e.MessageKey == "Validation_TargetRequired");
+    }
+
+    [Fact]
+    public void EditedPresetReportsConflictingIdentityWithoutBlockingExecution()
+    {
+        var profile = new SpoofProfile
+        {
+            Build = 19045,
+            DisplayVersion = "22H2",
+            ProductName = "Windows 10 Pro"
+        };
+
+        var result = _validator.Validate(profile, requireTargetPath: false);
+
+        Assert.True(result.IsValid);
+        Assert.Equal(3, result.Warnings.Count);
+    }
+
+    [Fact]
+    public void CustomProfileChecksKnownBuildWithoutForcingAnEdition()
+    {
+        var profile = new SpoofProfile
+        {
+            PresetId = "custom",
+            Build = 26100,
+            DisplayVersion = "24H2",
+            ProductName = "Windows 11 Home"
+        };
+
+        Assert.Empty(_validator.GetVersionWarnings(profile));
+        profile.ProductName = "Windows 10 Home";
+        Assert.Equal("Field_ProductName", Assert.Single(_validator.GetVersionWarnings(profile)).FieldKey);
     }
 }

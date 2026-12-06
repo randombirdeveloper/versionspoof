@@ -14,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VersionSpoof.Tests", "tests
 EndProject
 Project("{2150E333-8FDC-42A3-9474-1A3956D46DE8}") = "src", "src", "{827E0CD3-B72D-47B6-A68D-7590B98EB39B}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "VersionSpoof.Service", "src\VersionSpoof.Service\VersionSpoof.Service.csproj", "{2699627D-0895-4C70-B5EF-BCEC00A258EA}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -72,11 +74,24 @@ Global
 		{584FFAEB-DC74-407D-AC74-C381359D1D29}.Release|x64.Build.0 = Release|Any CPU
 		{584FFAEB-DC74-407D-AC74-C381359D1D29}.Release|x86.ActiveCfg = Release|Any CPU
 		{584FFAEB-DC74-407D-AC74-C381359D1D29}.Release|x86.Build.0 = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|x64.ActiveCfg = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|x64.Build.0 = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|x86.ActiveCfg = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Debug|x86.Build.0 = Debug|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|Any CPU.Build.0 = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|x64.ActiveCfg = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|x64.Build.0 = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|x86.ActiveCfg = Release|Any CPU
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA}.Release|x86.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE
 	EndGlobalSection
 	GlobalSection(NestedProjects) = preSolution
 		{584FFAEB-DC74-407D-AC74-C381359D1D29} = {0AB3BF05-4346-4AA6-1389-037BE0695223}
+		{2699627D-0895-4C70-B5EF-BCEC00A258EA} = {827E0CD3-B72D-47B6-A68D-7590B98EB39B}
 	EndGlobalSection
 EndGlobal

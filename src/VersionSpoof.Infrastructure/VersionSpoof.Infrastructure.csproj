@@ -4,9 +4,11 @@
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
   </PropertyGroup>
   <ItemGroup>
+    <PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.0" />
     <ProjectReference Include="..\VersionSpoof.Core\VersionSpoof.Core.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Content Include="Locales\*.json" CopyToOutputDirectory="PreserveNewest" />
+    <EmbeddedResource Include="Locales\*.json" LogicalName="VersionSpoof.Locales.%(Filename)%(Extension)" />
+    <Content Include="Locales\*.json" CopyToOutputDirectory="PreserveNewest" Condition="'$(SingleFileBundle)' != 'true'" />
   </ItemGroup>
 </Project>

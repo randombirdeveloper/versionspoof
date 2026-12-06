@@ -9,5 +9,6 @@ public enum SpoofLayerFlags : uint
     SpoofRegistry = 1u << 2,
     SpoofBranding = 1u << 3,
     PropagateToChildren = 1u << 4,
+    MonitorChildrenOnly = 1u << 5,
     All = SpoofPeb | SpoofSystemFiles | SpoofRegistry | SpoofBranding | PropagateToChildren
 }

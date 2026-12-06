@@ -1,6 +1,7 @@
 #pragma once
 
-#include "SpoofConfig.hpp"
+#include "RemoteHookControl.hpp"
+#include "GlobalPolicyShared.hpp"
 
 namespace vspoof {
 
@@ -151,10 +152,272 @@ public:
         return 0u;
     }
 
+    static inline bool QueryProcessCreatedTime(HANDLE hProcess, uint64_t& outCreated) noexcept
+    {
+        outCreated = 0ull;
+        if (!hProcess)
+            return false;
+
+        FILETIME created = {};
+        FILETIME exited = {};
+        FILETIME kernel = {};
+        FILETIME user = {};
+        if (!GetProcessTimes(hProcess, &created, &exited, &kernel, &user))
+            return false;
+
+        outCreated = (static_cast<uint64_t>(created.dwHighDateTime) << 32) |
+            static_cast<uint64_t>(created.dwLowDateTime);
+        return true;
+    }
+
+    static inline bool QueryProcessImagePath(HANDLE hProcess, wchar_t* outBuf, size_t outCap) noexcept
+    {
+        if (!outBuf || outCap == 0u)
+            return false;
+        outBuf[0] = L'\0';
+        if (!hProcess)
+            return false;
+
+        DWORD len = (outCap > 32768u) ? 32768u : static_cast<DWORD>(outCap);
+        if (!QueryFullProcessImageNameW(hProcess, 0u, outBuf, &len) || len == 0u || static_cast<size_t>(len) >= outCap)
+        {
+            outBuf[0] = L'\0';
+            return false;
+        }
+        outBuf[len] = L'\0';
+        return true;
+    }
+
+    static inline bool IsSandboxedProcess(HANDLE hProcess) noexcept
+    {
+        if (!hProcess)
+            return true;
+
+        HMODULE hKernelBase = GetModuleHandleW(L"kernelbase.dll");
+        HMODULE hAdvapi = GetModuleHandleW(L"advapi32.dll");
+        const auto resolve = [&](LPCSTR name) noexcept -> FARPROC {
+            FARPROC fn = hKernelBase ? GetProcAddress(hKernelBase, name) : nullptr;
+            if (!fn && hAdvapi)
+                fn = GetProcAddress(hAdvapi, name);
+            return fn;
+        };
+
+        using PFN_OpenProcessToken = BOOL (WINAPI *)(HANDLE, DWORD, PHANDLE);
+        using PFN_GetTokenInformation = BOOL (WINAPI *)(HANDLE, TOKEN_INFORMATION_CLASS, LPVOID, DWORD, PDWORD);
+        using PFN_IsTokenRestricted = BOOL (WINAPI *)(HANDLE);
+        using PFN_IsValidSid = BOOL (WINAPI *)(PSID);
+        using PFN_GetSidSubAuthorityCount = PUCHAR (WINAPI *)(PSID);
+        using PFN_GetSidSubAuthority = PDWORD (WINAPI *)(PSID, DWORD);
+
+        const auto pOpenProcessToken = reinterpret_cast<PFN_OpenProcessToken>(resolve("OpenProcessToken"));
+        const auto pGetTokenInformation = reinterpret_cast<PFN_GetTokenInformation>(resolve("GetTokenInformation"));
+        if (!pOpenProcessToken || !pGetTokenInformation)
+            return false;
+
+        HANDLE hToken = nullptr;
+        if (!pOpenProcessToken(hProcess, TOKEN_QUERY, &hToken))
+            return false;
+
+        bool sandboxed = false;
+
+        const auto pIsTokenRestricted = reinterpret_cast<PFN_IsTokenRestricted>(resolve("IsTokenRestricted"));
+        if (pIsTokenRestricted && pIsTokenRestricted(hToken))
+        {
+            sandboxed = true;
+        }
+
+        if (!sandboxed)
+        {
+            DWORD isAppContainer = 0u;
+            DWORD retLen = 0u;
+            if (pGetTokenInformation(hToken, TokenIsAppContainer, &isAppContainer, sizeof(isAppContainer), &retLen) &&
+                isAppContainer != 0u)
+            {
+                sandboxed = true;
+            }
+        }
+
+        if (!sandboxed)
+        {
+            const auto pIsValidSid = reinterpret_cast<PFN_IsValidSid>(resolve("IsValidSid"));
+            const auto pGetSidSubAuthCount = reinterpret_cast<PFN_GetSidSubAuthorityCount>(resolve("GetSidSubAuthorityCount"));
+            const auto pGetSidSubAuth = reinterpret_cast<PFN_GetSidSubAuthority>(resolve("GetSidSubAuthority"));
+            alignas(8) BYTE labelBuf[256] = {};
+            DWORD retLen = 0u;
+            if (pIsValidSid && pGetSidSubAuthCount && pGetSidSubAuth &&
+                pGetTokenInformation(hToken, TokenIntegrityLevel, labelBuf, sizeof(labelBuf), &retLen) &&
+                retLen >= sizeof(TOKEN_MANDATORY_LABEL))
+            {
+                const auto* tml = reinterpret_cast<const TOKEN_MANDATORY_LABEL*>(labelBuf);
+                if (tml->Label.Sid && pIsValidSid(tml->Label.Sid))
+                {
+                    const PUCHAR count = pGetSidSubAuthCount(tml->Label.Sid);
+                    if (count && *count > 0u)
+                    {
+                        const PDWORD rid = pGetSidSubAuth(tml->Label.Sid, static_cast<DWORD>(*count - 1u));
+                        if (rid && *rid < SECURITY_MANDATORY_MEDIUM_RID)
+                        {
+                            sandboxed = true;
+                        }
+                    }
+                }
+            }
+        }
+
+        CloseHandle(hToken);
+        return sandboxed;
+    }
+
+    static inline bool IsMitigationBlocked(HANDLE hProcess, DWORD& outError) noexcept
+    {
+        outError = ERROR_SUCCESS;
+        if (!hProcess)
+            return false;
+
+        using PFN_GetProcessMitigationPolicy = BOOL (WINAPI *)(HANDLE, PROCESS_MITIGATION_POLICY, PVOID, SIZE_T);
+        HMODULE hKernel32 = GetModuleHandleW(L"kernel32.dll");
+        const auto queryMitigation = hKernel32
+            ? reinterpret_cast<PFN_GetProcessMitigationPolicy>(GetProcAddress(hKernel32, "GetProcessMitigationPolicy"))
+            : nullptr;
+        if (!queryMitigation)
+            return false;
+
+        PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY signature = {};
+        if (queryMitigation(hProcess, ProcessSignaturePolicy, &signature, sizeof(signature)) &&
+            (signature.MicrosoftSignedOnly || signature.StoreSignedOnly || signature.MitigationOptIn))
+        {
+            outError = ERROR_INVALID_IMAGE_HASH;
+            return true;
+        }
+
+        PROCESS_MITIGATION_DYNAMIC_CODE_POLICY dynamicCode = {};
+        if (queryMitigation(hProcess, ProcessDynamicCodePolicy, &dynamicCode, sizeof(dynamicCode)) &&
+            dynamicCode.ProhibitDynamicCode)
+        {
+            outError = ERROR_DYNAMIC_CODE_BLOCKED;
+            return true;
+        }
+
+        return false;
+    }
+
+    static inline bool SendBrokerInjectRequest(
+        DWORD pid,
+        DWORD parentPid,
+        uint64_t createdFileTime,
+        BrokerMode desiredMode,
+        DWORD timeoutMs = 1500u,
+        DWORD* outError = nullptr
+    ) noexcept
+    {
+        if (outError)
+            *outError = ERROR_SUCCESS;
+
+        if (pid == 0u)
+        {
+            if (outError)
+                *outError = ERROR_INVALID_PARAMETER;
+            return false;
+        }
+
+        const DWORD effectiveTimeout = (timeoutMs > 0u) ? timeoutMs : 1500u;
+        const ULONGLONG deadline = GetTickCount64() + static_cast<ULONGLONG>(effectiveTimeout);
+
+        HANDLE hPipe = INVALID_HANDLE_VALUE;
+        for (;;)
+        {
+            hPipe = CreateFileW(
+                kGlobalBrokerPipeName,
+                GENERIC_READ | GENERIC_WRITE,
+                0u,
+                nullptr,
+                OPEN_EXISTING,
+                FILE_FLAG_OVERLAPPED,
+                nullptr
+            );
+            if (hPipe != INVALID_HANDLE_VALUE)
+                break;
+
+            const DWORD err = GetLastError();
+            if (err != ERROR_PIPE_BUSY)
+            {
+                if (outError)
+                    *outError = err ? err : ERROR_FILE_NOT_FOUND;
+                return false;
+            }
+
+            const DWORD waitMs = RemainingMs(deadline);
+            if (waitMs == 0u)
+            {
+                if (outError)
+                    *outError = ERROR_TIMEOUT;
+                return false;
+            }
+
+            if (!WaitNamedPipeW(kGlobalBrokerPipeName, waitMs))
+            {
+                const DWORD waitErr = GetLastError();
+                if (outError)
+                    *outError = waitErr ? waitErr : ERROR_TIMEOUT;
+                return false;
+            }
+        }
+
+        DWORD pipeMode = PIPE_READMODE_BYTE;
+        SetNamedPipeHandleState(hPipe, &pipeMode, nullptr, nullptr);
+
+        HANDLE hEvent = CreateEventW(nullptr, TRUE, FALSE, nullptr);
+        if (!hEvent)
+        {
+            const DWORD err = GetLastError();
+            CloseHandle(hPipe);
+            if (outError)
+                *outError = err ? err : ERROR_OUTOFMEMORY;
+            return false;
+        }
+
+        BrokerInjectRequest req = {};
+        req.size = sizeof(req);
+        req.version = kBrokerProtocolVersion;
+        req.processId = pid;
+        req.parentProcessId = parentPid;
+        req.createdFileTime = createdFileTime;
+        req.desiredMode = static_cast<uint32_t>(desiredMode);
+        req.reserved = 0u;
+
+        DWORD ioErr = ERROR_SUCCESS;
+        const bool wrote = WriteExactOverlapped(hPipe, hEvent, &req, sizeof(req), deadline, ioErr);
+        BrokerInjectResponse resp = {};
+        const bool read = wrote && ReadExactOverlapped(hPipe, hEvent, &resp, sizeof(resp), deadline, ioErr);
+
+        CloseHandle(hEvent);
+        CloseHandle(hPipe);
+
+        if (!read)
+        {
+            if (outError)
+                *outError = ioErr ? ioErr : ERROR_BROKEN_PIPE;
+            return false;
+        }
+
+        if (resp.size != sizeof(resp) || resp.version != kBrokerProtocolVersion)
+        {
+            if (outError)
+                *outError = ERROR_INVALID_DATA;
+            return false;
+        }
+
+        if (outError)
+            *outError = resp.win32Error;
+        return resp.win32Error == ERROR_SUCCESS;
+    }
+
     static inline bool InjectDllSameArch(
         HANDLE hProcess,
         LPCWSTR dllPath,
-        DWORD* outWin32Error = nullptr
+        DWORD* outWin32Error = nullptr,
+        const SpoofConfig* configuration = nullptr,
+        uint32_t leaseMilliseconds = 0u
     ) noexcept
     {
         if (outWin32Error)
@@ -166,6 +429,31 @@ public:
                 *outWin32Error = ERROR_INVALID_PARAMETER;
             return false;
         }
+
+        const uint32_t resolvedLeaseMs = ResolveLeaseMilliseconds(leaseMilliseconds);
+
+        HookControlRequest existing = {};
+        existing.size = sizeof(existing);
+        existing.version = 1u;
+        existing.operation = configuration ? HookOperation::Apply : HookOperation::ApplyEnvironment;
+        if (configuration)
+        {
+            existing.config = *configuration;
+            existing.leaseMilliseconds = resolvedLeaseMs;
+        }
+        else if (leaseMilliseconds > 0u)
+        {
+            existing.leaseMilliseconds = resolvedLeaseMs;
+        }
+        const DWORD existingResult = ExecuteRemoteControl(hProcess, dllPath, existing);
+        if (existingResult != ERROR_MOD_NOT_FOUND && existingResult != ERROR_PARTIAL_COPY)
+        {
+            if (outWin32Error)
+                *outWin32Error = existingResult;
+            return existingResult == ERROR_SUCCESS;
+        }
+
+        DeactivateStaleHookModules(hProcess, dllPath);
 
         static constexpr size_t kMaxDllPathCch = 32767u;
         const size_t pathLen = wcsnlen(dllPath, kMaxDllPathCch + 1u);
@@ -259,7 +547,23 @@ public:
         (void)exitCode;
 #endif
 
-        return true;
+        HookControlRequest request = {};
+        request.size = sizeof(request);
+        request.version = 1u;
+        request.operation = configuration ? HookOperation::Apply : HookOperation::ApplyEnvironment;
+        if (configuration)
+        {
+            request.config = *configuration;
+            request.leaseMilliseconds = resolvedLeaseMs;
+        }
+        else if (leaseMilliseconds > 0u)
+        {
+            request.leaseMilliseconds = resolvedLeaseMs;
+        }
+        const DWORD controlError = ExecuteRemoteControl(hProcess, dllPath, request);
+        if (outWin32Error)
+            *outWin32Error = controlError;
+        return controlError == ERROR_SUCCESS;
     }
 
     static inline bool InjectViaHelper(
@@ -267,7 +571,8 @@ public:
         DWORD pid,
         LPCWSTR dllPath,
         DWORD* outWin32Error = nullptr,
-        PFN_CreateProcessW createProcessFn = nullptr
+        PFN_CreateProcessW createProcessFn = nullptr,
+        const SpoofConfig* configuration = nullptr
     ) noexcept
     {
         if (outWin32Error)
@@ -280,14 +585,26 @@ public:
             return false;
         }
 
-        wchar_t cmdLine[1280] = {};
+        wchar_t encoded[sizeof(SpoofConfig) * 2 + 1] = {};
+        if (configuration)
+        {
+            const auto* bytes = reinterpret_cast<const unsigned char*>(configuration);
+            constexpr wchar_t digits[] = L"0123456789abcdef";
+            for (size_t i = 0; i < sizeof(SpoofConfig); ++i)
+            {
+                encoded[i * 2] = digits[bytes[i] >> 4];
+                encoded[i * 2 + 1] = digits[bytes[i] & 15];
+            }
+        }
+        wchar_t cmdLine[16000] = {};
         const int written = swprintf(
             cmdLine,
             ARRAYSIZE(cmdLine),
-            L"\"%ls\" --pid %lu --dll \"%ls\"",
+            L"\"%ls\" --pid %lu --dll \"%ls\" --config \"%ls\"",
             helperPath,
             static_cast<unsigned long>(pid),
-            dllPath
+            dllPath,
+            encoded
         );
         if (written <= 0 || static_cast<size_t>(written) >= ARRAYSIZE(cmdLine))
         {
@@ -354,6 +671,21 @@ public:
         PFN_CreateProcessW rawCreateProcessW = nullptr
     ) noexcept
     {
+        DWORD mitigationErr = ERROR_SUCCESS;
+        if (IsMitigationBlocked(hProcess, mitigationErr))
+        {
+            if (outWin32Error)
+                *outWin32Error = mitigationErr;
+            return false;
+        }
+
+        if (IsSandboxedProcess(hProcess))
+        {
+            if (outWin32Error)
+                *outWin32Error = ERROR_ACCESS_DENIED;
+            return false;
+        }
+
         const uint32_t targetArch = DetectProcessArchitecture(hProcess);
         if (outTargetArch)
             *outTargetArch = targetArch;
@@ -375,11 +707,144 @@ public:
 
         if (targetArch == CurrentArch())
         {
-            return InjectDllSameArch(hProcess, dllPath, outWin32Error);
+            return InjectDllSameArch(hProcess, dllPath, outWin32Error, &cfg);
         }
 
         LPCWSTR helperPath = (targetArch == 64u) ? cfg.helper64Path : cfg.helper32Path;
-        return InjectViaHelper(helperPath, pid, dllPath, outWin32Error, rawCreateProcessW);
+        return InjectViaHelper(helperPath, pid, dllPath, outWin32Error, rawCreateProcessW, &cfg);
+    }
+
+private:
+    static inline uint32_t ResolveLeaseMilliseconds(uint32_t explicitLeaseMs) noexcept
+    {
+        if (explicitLeaseMs > 0u)
+            return explicitLeaseMs;
+        wchar_t lease[16] = {};
+        const DWORD len = GetEnvironmentVariableW(L"VSPOOF_LEASE_MS", lease, ARRAYSIZE(lease));
+        if (len == 0u || len >= ARRAYSIZE(lease))
+            return 0u;
+        return static_cast<uint32_t>(wcstoul(lease, nullptr, 10));
+    }
+
+    static inline DWORD RemainingMs(ULONGLONG deadline) noexcept
+    {
+        const ULONGLONG now = GetTickCount64();
+        if (now >= deadline)
+            return 0u;
+        const ULONGLONG diff = deadline - now;
+        return diff > 0xFFFFFFFFull ? 0xFFFFFFFFu : static_cast<DWORD>(diff);
+    }
+
+    static inline bool WriteExactOverlapped(
+        HANDLE hPipe,
+        HANDLE hEvent,
+        const void* buffer,
+        size_t size,
+        ULONGLONG deadline,
+        DWORD& outError
+    ) noexcept
+    {
+        const auto* src = static_cast<const uint8_t*>(buffer);
+        size_t offset = 0u;
+        while (offset < size)
+        {
+            if (!ResetEvent(hEvent))
+            {
+                outError = GetLastError();
+                return false;
+            }
+            OVERLAPPED ov = {};
+            ov.hEvent = hEvent;
+            DWORD transferred = 0u;
+            const DWORD toWrite = static_cast<DWORD>(size - offset);
+            if (!WriteFile(hPipe, src + offset, toWrite, &transferred, &ov))
+            {
+                const DWORD err = GetLastError();
+                if (err != ERROR_IO_PENDING)
+                {
+                    outError = err ? err : ERROR_WRITE_FAULT;
+                    return false;
+                }
+                const DWORD waitMs = RemainingMs(deadline);
+                const DWORD waitRes = WaitForSingleObject(hEvent, waitMs);
+                if (waitRes != WAIT_OBJECT_0)
+                {
+                    CancelIoEx(hPipe, &ov);
+                    DWORD ignored = 0u;
+                    GetOverlappedResult(hPipe, &ov, &ignored, TRUE);
+                    outError = (waitRes == WAIT_TIMEOUT) ? ERROR_TIMEOUT : GetLastError();
+                    return false;
+                }
+                if (!GetOverlappedResult(hPipe, &ov, &transferred, FALSE))
+                {
+                    outError = GetLastError();
+                    return false;
+                }
+            }
+            if (transferred == 0u)
+            {
+                outError = ERROR_BROKEN_PIPE;
+                return false;
+            }
+            offset += transferred;
+        }
+        return true;
+    }
+
+    static inline bool ReadExactOverlapped(
+        HANDLE hPipe,
+        HANDLE hEvent,
+        void* buffer,
+        size_t size,
+        ULONGLONG deadline,
+        DWORD& outError
+    ) noexcept
+    {
+        auto* dst = static_cast<uint8_t*>(buffer);
+        size_t offset = 0u;
+        while (offset < size)
+        {
+            if (!ResetEvent(hEvent))
+            {
+                outError = GetLastError();
+                return false;
+            }
+            OVERLAPPED ov = {};
+            ov.hEvent = hEvent;
+            DWORD transferred = 0u;
+            const DWORD toRead = static_cast<DWORD>(size - offset);
+            if (!ReadFile(hPipe, dst + offset, toRead, &transferred, &ov))
+            {
+                const DWORD err = GetLastError();
+                if (err != ERROR_IO_PENDING)
+                {
+                    outError = err ? err : ERROR_READ_FAULT;
+                    return false;
+                }
+                const DWORD waitMs = RemainingMs(deadline);
+                const DWORD waitRes = WaitForSingleObject(hEvent, waitMs);
+                if (waitRes != WAIT_OBJECT_0)
+                {
+                    CancelIoEx(hPipe, &ov);
+                    DWORD ignored = 0u;
+                    GetOverlappedResult(hPipe, &ov, &ignored, TRUE);
+                    outError = (waitRes == WAIT_TIMEOUT) ? ERROR_TIMEOUT : GetLastError();
+                    return false;
+                }
+                if (!GetOverlappedResult(hPipe, &ov, &transferred, FALSE))
+                {
+                    outError = GetLastError();
+                    return false;
+                }
+            }
+            if (transferred == 0u)
+            {
+                outError = ERROR_BROKEN_PIPE;
+                return false;
+            }
+            offset += transferred;
+        }
+        return true;
     }
 };
 

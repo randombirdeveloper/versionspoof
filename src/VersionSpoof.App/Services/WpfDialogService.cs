@@ -18,6 +18,14 @@ public sealed class WpfDialogService : IDialogService
         return accepted == true ? dialog.FileName : null;
     }
 
+    public IReadOnlyList<string> BrowseExecutables(string filter)
+    {
+        var dialog = new OpenFileDialog { Filter = filter, CheckFileExists = true, Multiselect = true };
+        var owner = Application.Current?.MainWindow;
+        var accepted = owner is not null ? dialog.ShowDialog(owner) : dialog.ShowDialog();
+        return accepted == true ? dialog.FileNames : [];
+    }
+
     public string? BrowseFolder()
     {
         var dialog = new OpenFolderDialog();

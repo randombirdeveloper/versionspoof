@@ -1,6 +1,7 @@
 using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
+using System.Text.Json;
 using VersionSpoof.App.Mvvm;
 using VersionSpoof.App.Services;
 using VersionSpoof.Core.Interfaces;
@@ -60,6 +61,265 @@ public sealed class MainViewModel : ObservableObject
     private bool _propagateToChildren = true;
     private bool _waitForExit;
 
+    private readonly IGlobalSpoofController? _globalController;
+    private readonly IShellContextMenuService? _shellContextMenu;
+    private readonly ISystemCleanupService? _systemCleanup;
+    private string _globalStatus = string.Empty;
+    private string _globalTelemetrySummary = string.Empty;
+    private string? _appliedGlobalDraft;
+    private DateTimeOffset? _globalStatusUpdatedAt;
+    public ExecutableListEditor Exclusions { get; }
+    public ExecutableListEditor IfeoTargets { get; }
+    public string GlobalAdvancedTitle => _localization.Format("Global_AdvancedTitle", IfeoTargets.Count, GlobalAppRules.Count);
+    public string GlobalStatusUpdated => _globalStatusUpdatedAt is { } updated
+        ? _localization.Format("Global_StatusUpdated", updated.ToLocalTime().ToString("t", CultureInfo.CurrentCulture))
+        : _localization.GetString("Global_StatusUnknown");
+    public bool HasPendingGlobalChanges => IsGlobalModeEnabled && _appliedGlobalDraft is not null &&
+        _appliedGlobalDraft != SerializeGlobalDraft(BuildGlobalPolicy());
+    private SpoofProfile? _globalRuleProfile;
+    private string? _editingGlobalRuleTarget;
+    private SpoofProfile? _editingGlobalRuleProfile;
+    public string GlobalRuleProfileHint => _editingGlobalRuleProfile is { } profile
+        ? profile.ProductName + " (" + profile.VersionString + ")"
+        : _localization.GetString("Global_RuleProfile");
+    public string GlobalRuleActionLabel => _localization.GetString(_editingGlobalRuleTarget is null ? "Global_AddRule" : "List_Update");
+    public RelayCommand CancelGlobalRuleEditCommand { get; }
+    public SpoofProfile? GlobalRuleProfile
+    {
+        get => _globalRuleProfile;
+        set => SetProperty(ref _globalRuleProfile, value);
+    }
+    public RelayCommand BrowseGlobalRuleCommand { get; }
+    public RelayCommand<GlobalAppRuleItemViewModel> EditGlobalRuleCommand { get; }
+    private bool _globalIncludeExisting;
+    private bool _globalAllSessions;
+    private string _globalRuleTargetInput = string.Empty;
+    private bool _globalOnlyMatchingRules;
+    private bool _globalPersistAcrossRestarts;
+    private GlobalSpoofStatus? _lastGlobalStatus;
+    private bool _isGlobalModeEnabled;
+    private bool _isContextMenuInstalled;
+    private bool _minimizeToTray;
+    private bool _cleanupRemoveService;
+    private bool _cleanupRemoveContextMenu;
+    private bool _cleanupRemoveIfeo;
+    private bool _cleanupRemovePersistedPolicy;
+    private bool _cleanupRemoveServiceFiles;
+    private bool _cleanupRemoveSavedProfiles;
+    private bool _cleanupSelectAll;
+    private bool _suppressCleanupSelectAllSync;
+    private string _cleanupStatusText = string.Empty;
+
+    public string GlobalStatus { get => _globalStatus; private set => SetProperty(ref _globalStatus, value); }
+    public string GlobalTelemetrySummary { get => _globalTelemetrySummary; private set => SetProperty(ref _globalTelemetrySummary, value); }
+    public bool GlobalIncludeExisting
+    {
+        get => _globalIncludeExisting;
+        set
+        {
+            if (SetProperty(ref _globalIncludeExisting, value))
+            {
+                NotifyGlobalDraft();
+            }
+        }
+    }
+    public bool GlobalAllSessions
+    {
+        get => _globalAllSessions;
+        set
+        {
+            if (SetProperty(ref _globalAllSessions, value))
+            {
+                NotifyGlobalDraft();
+            }
+        }
+    }
+    public string GlobalExcludedPaths { get => Exclusions.Text; set => Exclusions.Replace(value); }
+    public string GlobalIfeoTargets { get => IfeoTargets.Text; set => IfeoTargets.Replace(value); }
+    public string GlobalRuleTargetInput
+    {
+        get => _globalRuleTargetInput;
+        set
+        {
+            if (SetProperty(ref _globalRuleTargetInput, value))
+            {
+                AddGlobalAppRuleCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public bool GlobalOnlyMatchingRules
+    {
+        get => _globalOnlyMatchingRules;
+        set
+        {
+            if (SetProperty(ref _globalOnlyMatchingRules, value))
+            {
+                NotifyGlobalDraft();
+            }
+        }
+    }
+    public bool GlobalPersistAcrossRestarts
+    {
+        get => _globalPersistAcrossRestarts;
+        set
+        {
+            if (SetProperty(ref _globalPersistAcrossRestarts, value))
+            {
+                NotifyGlobalDraft();
+            }
+        }
+    }
+    public ObservableCollection<GlobalAppRuleItemViewModel> GlobalAppRules { get; } = [];
+    public bool HasGlobalAppRules => GlobalAppRules.Count > 0;
+    public ObservableCollection<GlobalProcessItemViewModel> GlobalProcesses { get; } = [];
+    public bool HasGlobalProcesses => GlobalProcesses.Count > 0;
+    public bool IsGlobalScope => _targetScope == TargetScope.MachineWide;
+    public bool IsGlobalModeEnabled
+    {
+        get => _isGlobalModeEnabled;
+        private set
+        {
+            if (SetProperty(ref _isGlobalModeEnabled, value))
+            {
+                NotifyGlobalDraft();
+            }
+        }
+    }
+    public bool ShowSeparateGlobalStop => IsGlobalScope && HasPendingGlobalChanges;
+    public bool IsGlobalStopPrimary => IsGlobalScope && IsGlobalModeEnabled && !HasPendingGlobalChanges;
+    public bool IsContextMenuInstalled
+    {
+        get => _isContextMenuInstalled;
+        private set
+        {
+            if (SetProperty(ref _isContextMenuInstalled, value))
+            {
+                OnPropertyChanged(nameof(ContextMenuStatusText));
+                InstallContextMenuCommand.RaiseCanExecuteChanged();
+                UninstallContextMenuCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public string ContextMenuStatusText => _localization.GetString(
+        IsContextMenuInstalled ? "ContextMenu_Installed" : "ContextMenu_NotInstalled");
+    public bool MinimizeToTray
+    {
+        get => _minimizeToTray;
+        set
+        {
+            if (SetProperty(ref _minimizeToTray, value))
+            {
+                PersistSettings();
+            }
+        }
+    }
+    public bool CleanupRemoveService
+    {
+        get => _cleanupRemoveService;
+        set
+        {
+            if (SetProperty(ref _cleanupRemoveService, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupRemoveContextMenu
+    {
+        get => _cleanupRemoveContextMenu;
+        set
+        {
+            if (SetProperty(ref _cleanupRemoveContextMenu, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupRemoveIfeo
+    {
+        get => _cleanupRemoveIfeo;
+        set
+        {
+            if (SetProperty(ref _cleanupRemoveIfeo, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupRemovePersistedPolicy
+    {
+        get => _cleanupRemovePersistedPolicy;
+        set
+        {
+            if (SetProperty(ref _cleanupRemovePersistedPolicy, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupRemoveServiceFiles
+    {
+        get => _cleanupRemoveServiceFiles;
+        set
+        {
+            if (SetProperty(ref _cleanupRemoveServiceFiles, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupRemoveSavedProfiles
+    {
+        get => _cleanupRemoveSavedProfiles;
+        set
+        {
+            if (SetProperty(ref _cleanupRemoveSavedProfiles, value))
+            {
+                SyncCleanupSelectionState();
+            }
+        }
+    }
+    public bool CleanupSelectAll
+    {
+        get => _cleanupSelectAll;
+        set
+        {
+            if (SetProperty(ref _cleanupSelectAll, value) && !_suppressCleanupSelectAllSync)
+            {
+                _suppressCleanupSelectAllSync = true;
+                CleanupRemoveService = value;
+                CleanupRemoveContextMenu = value;
+                CleanupRemoveIfeo = value;
+                CleanupRemovePersistedPolicy = value;
+                CleanupRemoveServiceFiles = value;
+                CleanupRemoveSavedProfiles = value;
+                _suppressCleanupSelectAllSync = false;
+                OnPropertyChanged(nameof(CanExecuteCleanup));
+                ExecuteSystemCleanupCommand.RaiseCanExecuteChanged();
+            }
+        }
+    }
+    public bool CanExecuteCleanup => !IsBusy && (
+        CleanupRemoveService ||
+        CleanupRemoveContextMenu ||
+        CleanupRemoveIfeo ||
+        CleanupRemovePersistedPolicy ||
+        CleanupRemoveServiceFiles ||
+        CleanupRemoveSavedProfiles);
+    public string CleanupStatusText { get => _cleanupStatusText; private set => SetProperty(ref _cleanupStatusText, value); }
+    public RelayCommand SelectGlobalScopeCommand { get; }
+    public AsyncRelayCommand LaunchGlobalApplicationCommand { get; }
+    public AsyncRelayCommand StartGlobalCommand { get; }
+    public AsyncRelayCommand StopGlobalCommand { get; }
+    public AsyncRelayCommand RefreshGlobalCommand { get; }
+    public RelayCommand AddGlobalAppRuleCommand { get; }
+    public RelayCommand<GlobalAppRuleItemViewModel> RemoveGlobalAppRuleCommand { get; }
+    public RelayCommand<GlobalProcessItemViewModel> ExcludeGlobalProcessCommand { get; }
+    public RelayCommand<GlobalProcessItemViewModel> AddGlobalProcessIfeoCommand { get; }
+    public RelayCommand<GlobalProcessItemViewModel> AddGlobalProcessRuleCommand { get; }
+    public RelayCommand InstallContextMenuCommand { get; }
+    public RelayCommand UninstallContextMenuCommand { get; }
+    public AsyncRelayCommand ExecuteSystemCleanupCommand { get; }
     private readonly HostOsInfo _hostOsInfo;
 
     public MainViewModel(
@@ -74,8 +334,15 @@ public sealed class MainViewModel : ObservableObject
         IDialogService dialogService,
         IClipboardService clipboardService,
         IThemeService themeService,
-        IDiagnosticsLogService diagnosticsLog)
+        IDiagnosticsLogService diagnosticsLog,
+        IGlobalSpoofController? globalController = null,
+        IShellContextMenuService? shellContextMenu = null,
+        ISystemCleanupService? systemCleanup = null,
+        IGlobalStatusReader? globalStatusReader = null)
     {
+        _globalController = globalController;
+        _shellContextMenu = shellContextMenu;
+        _systemCleanup = systemCleanup;
         _localization = localization;
         _presetCatalog = presetCatalog;
         _profileRepository = profileRepository;
@@ -88,6 +355,32 @@ public sealed class MainViewModel : ObservableObject
         _clipboardService = clipboardService;
         _themeService = themeService;
         _diagnosticsLog = diagnosticsLog;
+
+        Exclusions = new(true, dialogService, localization, clipboardService);
+        IfeoTargets = new(false, dialogService, localization, clipboardService);
+        Exclusions.Changed += (_, _) => NotifyGlobalDraft();
+        IfeoTargets.Changed += (_, _) => NotifyGlobalDraft();
+        GlobalAppRules.CollectionChanged += (_, _) => NotifyGlobalDraft();
+        BrowseGlobalRuleCommand = new RelayCommand(() =>
+        {
+            if (_dialogService.BrowseExecutable(_localization.GetString("Dialog_ExeFilter")) is { } path)
+            {
+                GlobalRuleTargetInput = path;
+            }
+        });
+        CancelGlobalRuleEditCommand = new RelayCommand(ResetGlobalRuleEditor);
+        EditGlobalRuleCommand = new RelayCommand<GlobalAppRuleItemViewModel>(item =>
+        {
+            if (item is not null)
+            {
+                _editingGlobalRuleTarget = item.Target;
+                GlobalRuleTargetInput = item.Target;
+                _editingGlobalRuleProfile = item.Profile;
+                GlobalRuleProfile = null;
+                OnPropertyChanged(nameof(GlobalRuleProfileHint));
+                OnPropertyChanged(nameof(GlobalRuleActionLabel));
+            }
+        });
 
         Loc = new LocalizationProxy(_localization);
         _localization.LanguageChanged += OnLanguageChanged;
@@ -119,7 +412,7 @@ public sealed class MainViewModel : ObservableObject
         VerificationChecks = [];
         LogEntries = [];
 
-        LaunchCommand = new AsyncRelayCommand(ExecuteLaunchAsync, () => !IsBusy, HandleUnexpectedCommandError);
+        LaunchCommand = new AsyncRelayCommand(ExecuteLaunchAsync, () => !IsBusy && (IsGlobalScope || IsAllApplicationsScope || CanLaunchTarget), HandleUnexpectedCommandError);
         VerifyCommand = new AsyncRelayCommand(ExecuteVerifyAsync, () => !IsBusy, HandleUnexpectedCommandError);
         ClearLogCommand = new RelayCommand(ExecuteClearLog);
         SaveProfileCommand = new RelayCommand(ExecuteSaveProfile);
@@ -136,6 +429,19 @@ public sealed class MainViewModel : ObservableObject
         ResetPresetCommand = new RelayCommand(ExecuteResetPreset);
         ToggleDetailedEditCommand = new RelayCommand(ExecuteToggleDetailedEdit);
         SelectDetailedTabCommand = new RelayCommand<string>(ExecuteSelectDetailedTab);
+        SelectGlobalScopeCommand = new RelayCommand(() => TargetScope = TargetScope.MachineWide);
+        LaunchGlobalApplicationCommand = new AsyncRelayCommand(ExecuteGlobalApplicationAsync, () => !IsBusy, HandleUnexpectedCommandError);
+        StartGlobalCommand = new AsyncRelayCommand(() => ExecuteGlobalAsync("enable"), () => !IsBusy, HandleUnexpectedCommandError);
+        StopGlobalCommand = new AsyncRelayCommand(() => ExecuteGlobalAsync("disable"), () => !IsBusy, HandleUnexpectedCommandError);
+        RefreshGlobalCommand = new AsyncRelayCommand(() => ExecuteGlobalAsync("status"), () => !IsBusy, HandleUnexpectedCommandError);
+        AddGlobalAppRuleCommand = new RelayCommand(ExecuteAddGlobalAppRule, () => !string.IsNullOrWhiteSpace(GlobalRuleTargetInput));
+        RemoveGlobalAppRuleCommand = new RelayCommand<GlobalAppRuleItemViewModel>(ExecuteRemoveGlobalAppRule);
+        ExcludeGlobalProcessCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteExcludeGlobalProcess);
+        AddGlobalProcessIfeoCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteAddGlobalProcessIfeo);
+        AddGlobalProcessRuleCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteAddGlobalProcessRule);
+        InstallContextMenuCommand = new RelayCommand(ExecuteInstallContextMenu, () => _shellContextMenu is not null && !IsBusy);
+        UninstallContextMenuCommand = new RelayCommand(ExecuteUninstallContextMenu, () => _shellContextMenu is not null && !IsBusy);
+        ExecuteSystemCleanupCommand = new AsyncRelayCommand(ExecuteSystemCleanupAsync, () => CanExecuteCleanup, HandleUnexpectedCommandError);
         SelectAllApplicationsScopeCommand = new RelayCommand(() => TargetScope = TargetScope.AllApplications);
         SelectSpecificApplicationScopeCommand = new RelayCommand(() => TargetScope = TargetScope.SpecificApplication);
 
@@ -151,6 +457,12 @@ public sealed class MainViewModel : ObservableObject
 
         var settings = _settingsRepository.LoadSettings();
         _themeService.ApplyTheme(settings.Theme);
+        _minimizeToTray = settings.MinimizeToTray;
+        _isContextMenuInstalled = shellContextMenu?.IsInstalled() ?? false;
+        if (globalStatusReader is not null && globalStatusReader.TryReadLiveEnabled(out var liveEnabled) && liveEnabled)
+        {
+            _isGlobalModeEnabled = true;
+        }
 
         if (!string.IsNullOrWhiteSpace(settings.LastProfileName))
         {
@@ -163,11 +475,12 @@ public sealed class MainViewModel : ObservableObject
         }
 
         UpdateCliPreview();
-        StatusText = _localization.GetString("Status_Ready");
+        _appliedGlobalDraft = SerializeGlobalDraft(BuildGlobalPolicy());
         _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format("Log_AppInitialized", HostOsVersion));
     }
 
     public LocalizationProxy Loc { get; }
+    public ILocalizationService LocalizationService => _localization;
 
     public ObservableCollection<LanguageOptionViewModel> Languages { get; }
     public ObservableCollection<PresetOptionViewModel> Presets { get; }
@@ -197,9 +510,29 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand SelectSpecificApplicationScopeCommand { get; }
 
     public string HostOsVersion => _hostOsInfo.FormatVersion(_localization.GetString("Value_Unknown"));
-    public string CurrentLanguage => _localization.CurrentLanguage;
+    public string CurrentLanguage
+    {
+        get => _localization.CurrentLanguage;
+        set => ExecuteSelectLanguage(value);
+    }
     public bool IsDarkTheme => _themeService.CurrentTheme == AppTheme.Dark;
     public string ThemeLabel => _localization.GetString(IsDarkTheme ? "Theme_Dark" : "Theme_Light");
+    private bool _isVerifying;
+
+    public bool IsVerifying
+    {
+        get => _isVerifying;
+        private set => SetProperty(ref _isVerifying, value);
+    }
+
+    private string _profileWarningText = string.Empty;
+
+    public string ProfileWarningText
+    {
+        get => _profileWarningText;
+        private set => SetProperty(ref _profileWarningText, value);
+    }
+
     public bool HasVerificationChecks => VerificationChecks.Count > 0;
     public string DiagnosticsLog => _diagnosticsLog.FormatPlainText();
 
@@ -210,9 +543,15 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _targetScope, value))
             {
+                OnPropertyChanged(nameof(IsGlobalScope));
+                OnPropertyChanged(nameof(ShowSeparateGlobalStop));
+                OnPropertyChanged(nameof(IsGlobalStopPrimary));
                 OnPropertyChanged(nameof(IsAllApplicationsScope));
                 OnPropertyChanged(nameof(IsSpecificApplicationScope));
+                OnPropertyChanged(nameof(EffectivePropagateToChildren));
                 OnPropertyChanged(nameof(ScopeHintText));
+                OnPropertyChanged(nameof(LaunchButtonLabel));
+                LaunchCommand.RaiseCanExecuteChanged();
                 UpdateCliPreview();
             }
         }
@@ -221,8 +560,20 @@ public sealed class MainViewModel : ObservableObject
     public bool IsAllApplicationsScope => _targetScope == TargetScope.AllApplications;
     public bool IsSpecificApplicationScope => _targetScope == TargetScope.SpecificApplication;
 
+    private bool CanLaunchTarget => TargetArchCode is 32 or 64 &&
+        string.Equals(Path.GetExtension(TargetPath.Trim()), ".exe", StringComparison.OrdinalIgnoreCase);
+
+    public string TargetLaunchHint => !string.IsNullOrWhiteSpace(TargetPath) && !CanLaunchTarget
+        ? _localization.GetString("Hint_LaunchInvalidTarget")
+        : string.Empty;
+
     public string ScopeHintText => _localization.GetString(
-        IsAllApplicationsScope ? "Scope_AllHint" : "Scope_SpecificHint");
+        IsGlobalScope ? "Global_Hint" : IsAllApplicationsScope ? "Scope_AllHint" : "Scope_SpecificHint");
+
+    public string LaunchButtonLabel => _localization.GetString(
+        IsGlobalScope
+            ? (HasPendingGlobalChanges ? "Global_ApplyChanges" : IsGlobalModeEnabled ? "Global_Disable" : "Global_Enable")
+            : IsAllApplicationsScope ? "Button_OpenCommandPrompt" : "Button_Launch");
 
     public bool IsDetailedEditOpen
     {
@@ -284,6 +635,14 @@ public sealed class MainViewModel : ObservableObject
             {
                 LaunchCommand.RaiseCanExecuteChanged();
                 VerifyCommand.RaiseCanExecuteChanged();
+                LaunchGlobalApplicationCommand.RaiseCanExecuteChanged();
+                StartGlobalCommand.RaiseCanExecuteChanged();
+                StopGlobalCommand.RaiseCanExecuteChanged();
+                RefreshGlobalCommand.RaiseCanExecuteChanged();
+                InstallContextMenuCommand.RaiseCanExecuteChanged();
+                UninstallContextMenuCommand.RaiseCanExecuteChanged();
+                OnPropertyChanged(nameof(CanExecuteCleanup));
+                ExecuteSystemCleanupCommand.RaiseCanExecuteChanged();
             }
         }
     }
@@ -379,6 +738,8 @@ public sealed class MainViewModel : ObservableObject
             if (SetProperty(ref _targetPath, value))
             {
                 UpdateTargetArchitecture();
+                OnPropertyChanged(nameof(TargetLaunchHint));
+                LaunchCommand.RaiseCanExecuteChanged();
                 UpdateCliPreview();
             }
         }
@@ -424,7 +785,7 @@ public sealed class MainViewModel : ObservableObject
     {
         64 => _localization.GetString("Arch_64"),
         32 => _localization.GetString("Arch_32"),
-        _ => _localization.GetString("Arch_Unknown")
+        _ => string.Empty
     };
 
     public string MajorText
@@ -608,7 +969,20 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _propagateToChildren, value))
             {
+                OnPropertyChanged(nameof(EffectivePropagateToChildren));
                 UpdateCliPreview();
+            }
+        }
+    }
+
+    public bool EffectivePropagateToChildren
+    {
+        get => IsAllApplicationsScope || PropagateToChildren;
+        set
+        {
+            if (IsSpecificApplicationScope)
+            {
+                PropagateToChildren = value;
             }
         }
     }
@@ -698,7 +1072,7 @@ public sealed class MainViewModel : ObservableObject
 
     private void UpdateTargetArchitecture()
     {
-        TargetArchCode = _launcher.DetectPeArchitecture(TargetPath);
+        TargetArchCode = _launcher.DetectPeArchitecture(TargetPath.Trim());
     }
 
     private void UpdateCliPreview()
@@ -708,7 +1082,11 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        CliPreview = _cliCommandFormatter.FormatCommand(BuildCurrentProfile());
+        var profile = BuildCurrentProfile();
+        CliPreview = _cliCommandFormatter.FormatCommand(profile);
+        NotifyGlobalDraft();
+        ProfileWarningText = string.Join(Environment.NewLine, _validator.GetVersionWarnings(profile)
+            .Select(warning => _localization.GetString(warning.MessageKey)));
     }
 
     private void LoadProfileToUi(SpoofProfile profile)
@@ -774,10 +1152,491 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
-    private async Task ExecuteLaunchAsync()
+    private async Task<bool> ExecuteGlobalAsync(string operation)
+    {
+        if (_globalController is null)
+        {
+            _lastGlobalStatus = null;
+            StatusKind = "Error";
+            GlobalStatus = _localization.GetString("Global_Hint");
+            GlobalTelemetrySummary = string.Empty;
+            return false;
+        }
+        IsBusy = true;
+        try
+        {
+            var profile = BuildCurrentProfile();
+            if (operation == "enable")
+            {
+                var validation = _validator.Validate(profile, false);
+                if (!validation.IsValid)
+                {
+                    LogValidationErrors(validation);
+                    return false;
+                }
+            }
+            using var currentProcess = System.Diagnostics.Process.GetCurrentProcess();
+            var policy = operation == "enable"
+                ? BuildGlobalPolicy() with { SessionId = GlobalAllSessions ? null : currentProcess.SessionId }
+                : null;
+            if (operation == "enable")
+            {
+                GlobalStatus = _localization.GetString("Global_Preparing");
+                GlobalTelemetrySummary = string.Empty;
+                StatusText = GlobalStatus;
+                StatusKind = "Working";
+            }
+            var response = await _globalController.ExecuteAsync(new(operation, policy));
+            if (response.Error == 0)
+            {
+                _globalStatusUpdatedAt = DateTimeOffset.Now;
+                if (policy is not null)
+                {
+                    _appliedGlobalDraft = SerializeGlobalDraft(policy);
+                }
+            }
+            ApplyGlobalStatus(response.Status);
+            NotifyGlobalDraft();
+            StatusKind = response.Error == 0 ? "Success" : "Error";
+            StatusText = response.Error == 0 ? GlobalStatus : _localization.Format("Global_Error", response.Error);
+            if (!string.IsNullOrEmpty(GlobalTelemetrySummary))
+            {
+                _diagnosticsLog.Log(DiagnosticSeverity.Info, GlobalTelemetrySummary);
+            }
+            foreach (var state in response.Status.Processes)
+            {
+                _diagnosticsLog.Log(state.Error == 0 ? DiagnosticSeverity.Info : DiagnosticSeverity.Error,
+                    _localization.Format("Global_ProcessMode", state.ProcessId, state.Path, _localization.GetString(state.StatusKey), _localization.GetString(state.CaptureModeKey), state.Error));
+            }
+            return response.Error == 0;
+        }
+        catch (Exception exception) when (exception is System.IO.IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            _lastGlobalStatus = null;
+            GlobalTelemetrySummary = string.Empty;
+            StatusKind = "Error";
+            GlobalStatus = exception is System.ComponentModel.Win32Exception { NativeErrorCode: 1223 }
+                ? _localization.GetString("Global_Cancelled")
+                : _localization.Format("Global_Unavailable", exception.Message);
+            StatusText = GlobalStatus;
+            return false;
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private GlobalSpoofPolicy BuildGlobalPolicy()
     {
         var profile = BuildCurrentProfile();
-        var requireTargetPath = profile.TargetScope == TargetScope.SpecificApplication;
+        profile.TargetScope = TargetScope.MachineWide;
+        profile.TargetPath = string.Empty;
+        profile.Arguments = string.Empty;
+        profile.WorkingDirectory = string.Empty;
+        profile.WaitForExit = false;
+        return new(profile, GlobalAllSessions ? null : 0, GlobalIncludeExisting, Exclusions.Items.ToArray(),
+            IfeoTargets.Count == 0 ? null : IfeoTargets.Items.ToArray(),
+            GlobalAppRules.Select(item => item.Rule).ToArray(), GlobalOnlyMatchingRules, GlobalPersistAcrossRestarts);
+    }
+
+    private static string SerializeGlobalDraft(GlobalSpoofPolicy policy) =>
+        JsonSerializer.Serialize(new { Policy = policy with { SessionId = null }, AllSessions = policy.SessionId is null });
+
+    private void NotifyGlobalDraft()
+    {
+        OnPropertyChanged(nameof(HasPendingGlobalChanges));
+        OnPropertyChanged(nameof(ShowSeparateGlobalStop));
+        OnPropertyChanged(nameof(IsGlobalStopPrimary));
+        OnPropertyChanged(nameof(LaunchButtonLabel));
+        OnPropertyChanged(nameof(GlobalAdvancedTitle));
+        OnPropertyChanged(nameof(GlobalStatusUpdated));
+    }
+
+    private void ApplyGlobalStatus(GlobalSpoofStatus status)
+    {
+        _lastGlobalStatus = status;
+        IsGlobalModeEnabled = status.Enabled;
+        GlobalStatus = _localization.Format(
+            "Global_Status",
+            _localization.GetString(status.Enabled ? "Global_Enabled" : "Global_Disabled"),
+            status.Processes.Count(state => state.Active),
+            status.Processes.Count(state => state.Error != 0 && !state.Unsupported),
+            status.Processes.Count(state => state.Unsupported));
+        GlobalTelemetrySummary = status.Telemetry is { } telemetry
+            ? FormatGlobalTelemetry(telemetry)
+            : string.Empty;
+        GlobalProcesses.Clear();
+        foreach (var state in status.Processes)
+        {
+            GlobalProcesses.Add(new GlobalProcessItemViewModel(state, _localization));
+        }
+        OnPropertyChanged(nameof(HasGlobalProcesses));
+    }
+
+    private void ExecuteAddGlobalAppRule()
+    {
+        var target = GlobalRuleTargetInput.Trim();
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return;
+        }
+
+        if (AddOrUpdateGlobalAppRule(target, GlobalRuleProfile ?? _editingGlobalRuleProfile, _editingGlobalRuleTarget))
+        {
+            ResetGlobalRuleEditor();
+        }
+    }
+
+    private void ResetGlobalRuleEditor()
+    {
+        GlobalRuleTargetInput = string.Empty;
+        GlobalRuleProfile = null;
+        _editingGlobalRuleTarget = null;
+        _editingGlobalRuleProfile = null;
+        OnPropertyChanged(nameof(GlobalRuleProfileHint));
+        OnPropertyChanged(nameof(GlobalRuleActionLabel));
+    }
+
+    private bool AddOrUpdateGlobalAppRule(string rawTarget, SpoofProfile? selectedProfile = null, string? editingTarget = null)
+    {
+        var target = rawTarget.Trim().Trim('"');
+        if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
+            (!Path.IsPathFullyQualified(target) && target.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        {
+            StatusText = _localization.GetString("List_InvalidName");
+            return false;
+        }
+        var profile = selectedProfile?.Clone() ?? BuildCurrentProfile();
+        var existingIndex = -1;
+        for (var i = 0; i < GlobalAppRules.Count; i++)
+        {
+            var current = GlobalAppRules[i].Target;
+            if (editingTarget is not null && !string.Equals(editingTarget, current, StringComparison.OrdinalIgnoreCase) &&
+                string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
+            {
+                StatusText = _localization.GetString("List_Duplicate");
+                return false;
+            }
+            if (string.Equals(current, editingTarget ?? target, StringComparison.OrdinalIgnoreCase))
+            {
+                existingIndex = i;
+            }
+        }
+
+        var ruleItem = new GlobalAppRuleItemViewModel(new GlobalAppRule(target, profile));
+        if (existingIndex >= 0)
+        {
+            GlobalAppRules[existingIndex] = ruleItem;
+        }
+        else if (GlobalAppRules.Count < 16)
+        {
+            GlobalAppRules.Add(ruleItem);
+        }
+        else
+        {
+            StatusText = _localization.GetString("Global_RuleLimit");
+            return false;
+        }
+
+        OnPropertyChanged(nameof(HasGlobalAppRules));
+        return true;
+    }
+
+    private void ExecuteRemoveGlobalAppRule(GlobalAppRuleItemViewModel? item)
+    {
+        if (item is not null && GlobalAppRules.Remove(item))
+        {
+            if (string.Equals(_editingGlobalRuleTarget, item.Target, StringComparison.OrdinalIgnoreCase))
+            {
+                ResetGlobalRuleEditor();
+            }
+            OnPropertyChanged(nameof(HasGlobalAppRules));
+        }
+    }
+
+    private void ExecuteExcludeGlobalProcess(GlobalProcessItemViewModel? item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.FullPath))
+        {
+            return;
+        }
+
+        Exclusions.AddMany([item.FullPath]);
+
+        _diagnosticsLog.Log(DiagnosticSeverity.Info, $"{_localization.GetString("Global_Action_Exclude")}: {item.FullPath}");
+    }
+
+    private void ExecuteAddGlobalProcessIfeo(GlobalProcessItemViewModel? item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.ProcessName))
+        {
+            return;
+        }
+
+        IfeoTargets.AddMany([item.ProcessName]);
+
+        _diagnosticsLog.Log(DiagnosticSeverity.Info, $"{_localization.GetString("Global_Action_Ifeo")}: {item.ProcessName}");
+    }
+
+    private void ExecuteAddGlobalProcessRule(GlobalProcessItemViewModel? item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.ProcessName))
+        {
+            return;
+        }
+
+        if (AddOrUpdateGlobalAppRule(item.ProcessName))
+        {
+            _diagnosticsLog.Log(DiagnosticSeverity.Info, $"{_localization.GetString("Global_Action_Rule")}: {item.ProcessName} -> {ActiveVersionSummary}");
+        }
+    }
+
+    private void ExecuteInstallContextMenu()
+    {
+        if (_shellContextMenu is null)
+        {
+            return;
+        }
+
+        try
+        {
+            var executablePath = Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "VersionSpoof.exe");
+            _shellContextMenu.Install(executablePath, _localization);
+            IsContextMenuInstalled = _shellContextMenu.IsInstalled();
+            var message = _localization.GetString("ContextMenu_StatusInstalled");
+            StatusKind = "Success";
+            StatusText = message;
+            _diagnosticsLog.Log(DiagnosticSeverity.Success, message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            var message = _localization.Format("ContextMenu_Error", ex.Message);
+            StatusKind = "Error";
+            StatusText = message;
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, message);
+        }
+    }
+
+    private void ExecuteUninstallContextMenu()
+    {
+        if (_shellContextMenu is null)
+        {
+            return;
+        }
+
+        try
+        {
+            _shellContextMenu.Uninstall();
+            IsContextMenuInstalled = _shellContextMenu.IsInstalled();
+            var message = _localization.GetString("ContextMenu_StatusRemoved");
+            StatusKind = "Success";
+            StatusText = message;
+            _diagnosticsLog.Log(DiagnosticSeverity.Info, message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or ArgumentException or System.Security.SecurityException)
+        {
+            var message = _localization.Format("ContextMenu_Error", ex.Message);
+            StatusKind = "Error";
+            StatusText = message;
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, message);
+        }
+    }
+
+    private void SyncCleanupSelectionState()
+    {
+        if (_suppressCleanupSelectAllSync)
+        {
+            return;
+        }
+
+        var allSelected =
+            _cleanupRemoveService &&
+            _cleanupRemoveContextMenu &&
+            _cleanupRemoveIfeo &&
+            _cleanupRemovePersistedPolicy &&
+            _cleanupRemoveServiceFiles &&
+            _cleanupRemoveSavedProfiles;
+
+        if (_cleanupSelectAll != allSelected)
+        {
+            _suppressCleanupSelectAllSync = true;
+            _cleanupSelectAll = allSelected;
+            OnPropertyChanged(nameof(CleanupSelectAll));
+            _suppressCleanupSelectAllSync = false;
+        }
+
+        OnPropertyChanged(nameof(CanExecuteCleanup));
+        ExecuteSystemCleanupCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task ExecuteSystemCleanupAsync()
+    {
+        if (_systemCleanup is null || !CanExecuteCleanup)
+        {
+            return;
+        }
+
+        var options = new SystemCleanupOptions(
+            RemoveService: CleanupRemoveService,
+            RemoveContextMenu: CleanupRemoveContextMenu,
+            RemoveIfeoEntries: CleanupRemoveIfeo,
+            RemovePersistedPolicy: CleanupRemovePersistedPolicy,
+            RemoveServiceFiles: CleanupRemoveServiceFiles,
+            RemoveSavedProfiles: CleanupRemoveSavedProfiles);
+
+        IsBusy = true;
+        StatusKind = "Working";
+        CleanupStatusText = _localization.GetString("Cleanup_Working");
+        StatusText = CleanupStatusText;
+        _diagnosticsLog.Log(DiagnosticSeverity.Info, CleanupStatusText);
+
+        try
+        {
+            var result = await _systemCleanup.ExecuteAsync(options);
+
+            foreach (var stepKey in result.CompletedStepKeys)
+            {
+                _diagnosticsLog.Log(DiagnosticSeverity.Success, _localization.GetString(stepKey));
+            }
+
+            foreach (var stepKey in result.FailedStepKeys)
+            {
+                _diagnosticsLog.Log(DiagnosticSeverity.Error, _localization.GetString(stepKey));
+            }
+
+            if (_shellContextMenu is not null)
+            {
+                IsContextMenuInstalled = _shellContextMenu.IsInstalled();
+            }
+
+            if (options.RemoveService)
+            {
+                IsGlobalModeEnabled = false;
+                _lastGlobalStatus = null;
+                GlobalStatus = string.Empty;
+                GlobalTelemetrySummary = string.Empty;
+                GlobalProcesses.Clear();
+                OnPropertyChanged(nameof(HasGlobalProcesses));
+            }
+
+            if (options.RemoveSavedProfiles)
+            {
+                SavedProfiles.Clear();
+                foreach (var savedProfile in _profileRepository.LoadProfiles())
+                {
+                    SavedProfiles.Add(savedProfile);
+                }
+
+                SelectedSavedProfile = null;
+            }
+
+            if (result.Success)
+            {
+                StatusKind = "Success";
+                CleanupStatusText = _localization.Format("Cleanup_ResultSuccess", result.CompletedStepKeys.Count);
+            }
+            else
+            {
+                StatusKind = "Error";
+                CleanupStatusText = _localization.Format(
+                    "Cleanup_ResultPartial",
+                    result.CompletedStepKeys.Count,
+                    result.FailedStepKeys.Count,
+                    result.ErrorMessage ?? string.Empty);
+                if (!string.IsNullOrWhiteSpace(result.ErrorMessage))
+                {
+                    _diagnosticsLog.Log(DiagnosticSeverity.Error, _localization.Format("Cleanup_Error", result.ErrorMessage));
+                }
+            }
+
+            StatusText = CleanupStatusText;
+        }
+        catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
+        {
+            StatusKind = "Warning";
+            CleanupStatusText = _localization.GetString("Cleanup_Cancelled");
+            StatusText = CleanupStatusText;
+            _diagnosticsLog.Log(DiagnosticSeverity.Warning, CleanupStatusText);
+        }
+        catch (Exception ex) when (ex is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)
+        {
+            StatusKind = "Error";
+            CleanupStatusText = _localization.Format("Cleanup_Error", ex.Message);
+            StatusText = CleanupStatusText;
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, CleanupStatusText);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private string FormatGlobalTelemetry(GlobalEngineTelemetry telemetry)
+    {
+        return _localization.Format(
+            "Global_EngineTelemetry",
+            _localization.GetString(telemetry.SharedPolicyActive ? "Global_Enabled" : "Global_Disabled"),
+            _localization.GetString(telemetry.EtwMonitorActive ? "Global_Enabled" : "Global_Disabled"),
+            _localization.GetString(telemetry.WarmWorker64Ready ? "Global_Enabled" : "Global_Disabled"),
+            _localization.GetString(telemetry.WarmWorker32Ready ? "Global_Enabled" : "Global_Disabled"),
+            telemetry.ActiveLauncherHooks,
+            telemetry.RegisteredIfeoTargets);
+    }
+
+    private async Task ExecuteGlobalApplicationAsync()
+    {
+        var target = _dialogService.BrowseExecutable(_localization.GetString("Dialog_ExeFilter"));
+        if (string.IsNullOrWhiteSpace(target))
+        {
+            return;
+        }
+        var profile = BuildCurrentProfile();
+        profile.TargetScope = TargetScope.SpecificApplication;
+        profile.TargetPath = target;
+        profile.WaitForExit = false;
+        var validation = _validator.Validate(profile, true);
+        if (!validation.IsValid)
+        {
+            LogValidationErrors(validation);
+            return;
+        }
+        if (GlobalExcludedPaths.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Contains(target, StringComparer.OrdinalIgnoreCase))
+        {
+            StatusKind = "Error";
+            StatusText = _localization.GetString("Global_ExcludedLaunch");
+            return;
+        }
+        if (!await ExecuteGlobalAsync("enable"))
+        {
+            return;
+        }
+        IsBusy = true;
+        try
+        {
+            var result = await Task.Run(() => _launcher.Launch(profile));
+            StatusKind = result.Success ? "Success" : "Error";
+            StatusText = result.Success
+                ? _localization.Format("Status_LaunchSuccess", result.ProcessId, result.TargetArchitecture)
+                : result.ErrorMessage;
+            _diagnosticsLog.Log(result.Success ? DiagnosticSeverity.Success : DiagnosticSeverity.Error, StatusText);
+        }
+        finally
+        {
+            IsBusy = false;
+        }
+    }
+
+    private async Task ExecuteLaunchAsync()
+    {
+        if (IsGlobalScope)
+        {
+            await ExecuteGlobalAsync(IsGlobalStopPrimary ? "disable" : "enable");
+            return;
+        }
+        var profile = BuildCurrentProfile();
+        var requireTargetPath = !profile.StartsCommandSession();
         var validation = _validator.Validate(profile, requireTargetPath);
         if (!validation.IsValid)
         {
@@ -793,7 +1652,7 @@ public sealed class MainViewModel : ObservableObject
         StatusText = _localization.GetString("Status_Launching");
         var targetLabel = requireTargetPath
             ? profile.TargetPath
-            : _localization.GetString("Scope_AllApplications");
+            : _localization.GetString("Label_SessionScope");
         _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format(
             "Log_LaunchStarted",
             targetLabel,
@@ -845,6 +1704,9 @@ public sealed class MainViewModel : ObservableObject
         }
 
         IsBusy = true;
+        IsVerifying = true;
+        VerificationChecks.Clear();
+        OnPropertyChanged(nameof(HasVerificationChecks));
         StatusKind = "Working";
         StatusText = _localization.GetString("Status_Verifying");
         _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.GetString("Log_VerifyStarted"));
@@ -860,17 +1722,21 @@ public sealed class MainViewModel : ObservableObject
                 return;
             }
 
-            VerificationChecks.Clear();
+            if (!string.IsNullOrWhiteSpace(report.BaselineError))
+            {
+                _diagnosticsLog.Log(DiagnosticSeverity.Warning, report.BaselineError);
+            }
+
             foreach (var item in report.Checks)
             {
                 var checkVm = new ProbeCheckItemViewModel(item, _localization);
                 VerificationChecks.Add(checkVm);
-                var severity = item.Skipped
+                var severity = item.Skipped || item.Unavailable
                     ? DiagnosticSeverity.CheckSkip
                     : item.Passed
                         ? DiagnosticSeverity.CheckPass
                         : DiagnosticSeverity.CheckFail;
-                _diagnosticsLog.Log(severity, _localization.Format("Log_VerifyLine", checkVm.StatusBadge, item.LayerName, item.ExpectedValue, item.ActualValue));
+                _diagnosticsLog.Log(severity, _localization.Format("Log_VerifyLine", checkVm.StatusBadge, item.LayerName, item.ExpectedValue, checkVm.ActualValue));
             }
             OnPropertyChanged(nameof(HasVerificationChecks));
 
@@ -878,19 +1744,16 @@ public sealed class MainViewModel : ObservableObject
                 report.Success ? DiagnosticSeverity.Success : DiagnosticSeverity.Error,
                 _localization.Format("Log_VerifySummary", report.PassedCount, report.FailedCount, report.SkippedCount));
 
-            if (report.Success)
-            {
-                StatusKind = "Success";
-                StatusText = _localization.Format("Status_VerifyPassed", report.PassedCount, report.PassedCount + report.FailedCount);
-            }
-            else
-            {
-                StatusKind = "Error";
-                StatusText = _localization.Format("Status_VerifyFailed", report.PassedCount, report.FailedCount);
-            }
+            StatusKind = report.IsInconclusive ? "Warning" : report.Success ? "Success" : "Error";
+            var result = _localization.GetString(report.IsInconclusive
+                ? "Verify_Unavailable"
+                : report.Success ? "Status_VerifyResultPass" : "Status_VerifyResultFail");
+            StatusText = $"{result} {_localization.Format("Status_VerifyCounts", report.PassedCount,
+                report.FailedCount, report.SkippedCount, report.UnavailableCount)}";
         }
         finally
         {
+            IsVerifying = false;
             IsBusy = false;
         }
     }
@@ -950,7 +1813,7 @@ public sealed class MainViewModel : ObservableObject
             PersistSettings();
             var deletedMsg = _localization.Format("Log_ProfileDeleted", name);
             _diagnosticsLog.Log(DiagnosticSeverity.Info, deletedMsg);
-            StatusKind = "Ready";
+            StatusKind = "Success";
             StatusText = deletedMsg;
         }
     }
@@ -1141,12 +2004,26 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(HostOsVersion));
         OnPropertyChanged(nameof(ThemeLabel));
         OnPropertyChanged(nameof(ScopeHintText));
+        NotifyGlobalDraft();
+        OnPropertyChanged(nameof(GlobalRuleProfileHint));
+        OnPropertyChanged(nameof(GlobalRuleActionLabel));
+        OnPropertyChanged(nameof(TargetLaunchHint));
         OnPropertyChanged(nameof(DetailedEditButtonLabel));
-
-        if (!IsBusy && StatusKind == "Ready")
+        OnPropertyChanged(nameof(ContextMenuStatusText));
+        if (_lastGlobalStatus is not null)
         {
-            StatusText = _localization.GetString("Status_Ready");
+            ApplyGlobalStatus(_lastGlobalStatus);
         }
+        else
+        {
+            foreach (var process in GlobalProcesses)
+            {
+                process.Refresh();
+            }
+            GlobalStatus = string.Empty;
+            GlobalTelemetrySummary = string.Empty;
+        }
+        UpdateCliPreview();
     }
 
     private void OnThemeChanged(object? sender, AppTheme theme)
@@ -1185,7 +2062,8 @@ public sealed class MainViewModel : ObservableObject
             LanguageCode = _localization.CurrentLanguage,
             LastProfileName = SelectedSavedProfile?.Name ?? string.Empty,
             LastTargetPath = TargetPath.Trim(),
-            Theme = _themeService.CurrentTheme
+            Theme = _themeService.CurrentTheme,
+            MinimizeToTray = MinimizeToTray
         });
     }
 }

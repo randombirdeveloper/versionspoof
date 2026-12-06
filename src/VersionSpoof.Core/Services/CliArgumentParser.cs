@@ -47,6 +47,51 @@ public sealed class CliArgumentParser : ICliParser
                 case "--test":
                     options.RunVerificationTest = true;
                     break;
+                case "--global":
+                    options.GlobalOperation = "enable";
+                    break;
+                case "--global-stop":
+                    options.GlobalOperation = "disable";
+                    break;
+                case "--global-status":
+                    options.GlobalOperation = "status";
+                    break;
+                case "--global-all-sessions":
+                    options.GlobalAllSessions = true;
+                    break;
+                case "--global-existing":
+                    options.GlobalIncludeExisting = true;
+                    break;
+                case "--global-exclude":
+                    if (!TryReadString(args, ref i, out var excluded))
+                    {
+                        return Fail(options, "Cli_Error_MissingValue", token);
+                    }
+                    options.GlobalExcludedPaths.Add(excluded);
+                    break;
+                case "--global-ifeo":
+                    if (!TryReadString(args, ref i, out var ifeoTarget))
+                    {
+                        return Fail(options, "Cli_Error_MissingValue", token);
+                    }
+                    options.GlobalIfeoTargets.Add(ifeoTarget);
+                    break;
+                case "--global-persist":
+                    options.GlobalPersist = true;
+                    break;
+                case "--global-only-rules":
+                    options.GlobalOnlyMatchingRules = true;
+                    break;
+                case "--global-rule":
+                    if (!TryReadString(args, ref i, out var ruleSpec))
+                    {
+                        return Fail(options, "Cli_Error_MissingValue", token);
+                    }
+                    options.GlobalAppRuleSpecs.Add(ruleSpec);
+                    break;
+                case "--session":
+                    options.StartSession = true;
+                    break;
                 case "--list-presets":
                     options.ListPresets = true;
                     break;
@@ -292,7 +337,18 @@ public sealed class CliArgumentParser : ICliParser
         }
         profile.Flags = flags;
 
-        if (!string.IsNullOrWhiteSpace(options.TargetPath))
+        if (options.GlobalOperation == "enable")
+        {
+            profile.TargetScope = TargetScope.MachineWide;
+            profile.TargetPath = string.Empty;
+        }
+        else if (options.StartSession)
+        {
+            profile.TargetScope = TargetScope.AllApplications;
+            profile.TargetPath = string.Empty;
+            profile.Arguments = string.Empty;
+        }
+        else if (!string.IsNullOrWhiteSpace(options.TargetPath))
         {
             profile.TargetScope = TargetScope.SpecificApplication;
             profile.TargetPath = options.TargetPath;

@@ -3,6 +3,7 @@
 #include "SpoofConfig.hpp"
 #include <winternl.h>
 #include <MinHook.h>
+#include <atomic>
 
 namespace vspoof {
 
@@ -45,22 +46,177 @@ public:
                 reinterpret_cast<LPVOID*>(&s_rtlVerifyVersionInfoOrig));
         }
 
+        s_brandingEnabled.store(cfg.HasFlag(SpoofFlags::SpoofBranding), std::memory_order_release);
         if (cfg.HasFlag(SpoofFlags::SpoofBranding))
         {
-            HMODULE hWinBrand = GetModuleHandleW(L"winbrand.dll");
-            if (hWinBrand)
+            if (!GetModuleHandleW(L"winbrand.dll") && GetModuleHandleW(L"shell32.dll"))
             {
-                HookProc(hWinBrand, "BrandingFormatString",
-                    reinterpret_cast<LPVOID>(&BrandingFormatString_hook),
-                    reinterpret_cast<LPVOID*>(&s_brandingFormatStringOrig));
+                LoadLibraryW(L"winbrand.dll");
             }
         }
+        TryAttachBranding(false);
+        TryAttachNetApi(false);
+    }
+
+    static inline void TryAttachBranding(bool enableImmediately) noexcept
+    {
+        if (s_brandingHooked.load(std::memory_order_acquire) ||
+            !s_brandingEnabled.load(std::memory_order_acquire))
+            return;
+
+        HMODULE hWinBrand = GetModuleHandleW(L"winbrand.dll");
+        if (!hWinBrand)
+            return;
+
+        LPVOID target = reinterpret_cast<LPVOID>(GetProcAddress(hWinBrand, "BrandingFormatString"));
+        if (!target)
+            return;
+
+        AcquireSRWLockExclusive(&s_attachLock);
+        if (!s_brandingHooked.load(std::memory_order_relaxed) &&
+            s_brandingEnabled.load(std::memory_order_relaxed))
+        {
+            if (MH_CreateHook(
+                    target,
+                    reinterpret_cast<LPVOID>(&BrandingFormatString_hook),
+                    reinterpret_cast<LPVOID*>(&s_brandingFormatStringOrig)) == MH_OK)
+            {
+                if (enableImmediately)
+                    MH_EnableHook(target);
+                s_brandingHooked.store(true, std::memory_order_release);
+            }
+        }
+        ReleaseSRWLockExclusive(&s_attachLock);
+    }
+
+    static inline void TryAttachNetApi(bool enableImmediately) noexcept
+    {
+        const bool needWksta = !s_wkstaHooked.load(std::memory_order_acquire);
+        const bool needServer = !s_serverHooked.load(std::memory_order_acquire);
+        if (!needWksta && !needServer)
+            return;
+
+        HMODULE hWksCli = needWksta ? GetModuleHandleW(L"wkscli.dll") : nullptr;
+        HMODULE hSrvCli = needServer ? GetModuleHandleW(L"srvcli.dll") : nullptr;
+        HMODULE hNetApi = ((needWksta && !hWksCli) || (needServer && !hSrvCli))
+            ? GetModuleHandleW(L"netapi32.dll")
+            : nullptr;
+
+        if (!hWksCli && !hSrvCli && !hNetApi)
+            return;
+
+        LPVOID wkstaTarget = nullptr;
+        if (needWksta)
+        {
+            wkstaTarget = hWksCli
+                ? reinterpret_cast<LPVOID>(GetProcAddress(hWksCli, "NetWkstaGetInfo"))
+                : nullptr;
+            if (!wkstaTarget && hNetApi)
+            {
+                wkstaTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetWkstaGetInfo"));
+            }
+        }
+
+        LPVOID serverTarget = nullptr;
+        if (needServer)
+        {
+            serverTarget = hSrvCli
+                ? reinterpret_cast<LPVOID>(GetProcAddress(hSrvCli, "NetServerGetInfo"))
+                : nullptr;
+            if (!serverTarget && hNetApi)
+            {
+                serverTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetServerGetInfo"));
+            }
+        }
+
+        if (!wkstaTarget && !serverTarget)
+            return;
+
+        AcquireSRWLockExclusive(&s_attachLock);
+        if (wkstaTarget && !s_wkstaHooked.load(std::memory_order_relaxed))
+        {
+            if (MH_CreateHook(
+                    wkstaTarget,
+                    reinterpret_cast<LPVOID>(&NetWkstaGetInfo_hook),
+                    reinterpret_cast<LPVOID*>(&s_netWkstaGetInfoOrig)) == MH_OK)
+            {
+                if (enableImmediately)
+                    MH_EnableHook(wkstaTarget);
+                s_wkstaHooked.store(true, std::memory_order_release);
+            }
+        }
+        if (serverTarget && !s_serverHooked.load(std::memory_order_relaxed))
+        {
+            if (MH_CreateHook(
+                    serverTarget,
+                    reinterpret_cast<LPVOID>(&NetServerGetInfo_hook),
+                    reinterpret_cast<LPVOID*>(&s_netServerGetInfoOrig)) == MH_OK)
+            {
+                if (enableImmediately)
+                    MH_EnableHook(serverTarget);
+                s_serverHooked.store(true, std::memory_order_release);
+            }
+        }
+        ReleaseSRWLockExclusive(&s_attachLock);
+    }
+
+    static inline void Cleanup() noexcept
+    {
+        AcquireSRWLockExclusive(&s_attachLock);
+        s_brandingEnabled.store(false, std::memory_order_release);
+        s_brandingHooked.store(false, std::memory_order_release);
+        s_wkstaHooked.store(false, std::memory_order_release);
+        s_serverHooked.store(false, std::memory_order_release);
+        s_getVersionExWOrig = nullptr;
+        s_getVersionExAOrig = nullptr;
+        s_getVersionOrig = nullptr;
+        s_rtlGetVersionOrig = nullptr;
+        s_rtlGetNtVersionNumbersOrig = nullptr;
+        s_rtlGetDeviceFamilyInfoEnumOrig = nullptr;
+        s_rtlVerifyVersionInfoOrig = nullptr;
+        s_brandingFormatStringOrig = nullptr;
+        s_netWkstaGetInfoOrig = nullptr;
+        s_netServerGetInfoOrig = nullptr;
+        ReleaseSRWLockExclusive(&s_attachLock);
     }
 
 private:
     static constexpr NTSTATUS kStatusSuccess          = static_cast<NTSTATUS>(0x00000000L);
     static constexpr NTSTATUS kStatusInvalidParameter = static_cast<NTSTATUS>(0xC000000DL);
     static constexpr NTSTATUS kStatusRevisionMismatch = static_cast<NTSTATUS>(0xC0000059L);
+
+    struct WkstaInfo100 {
+        DWORD platformId;
+        LPWSTR computerName;
+        LPWSTR lanGroup;
+        DWORD verMajor;
+        DWORD verMinor;
+    };
+
+    struct ServerInfo101 {
+        DWORD platformId;
+        LPWSTR name;
+        DWORD versionMajor;
+        DWORD versionMinor;
+        DWORD type;
+        LPWSTR comment;
+    };
+
+#if defined(_WIN64)
+    static_assert(sizeof(WkstaInfo100) == 32u);
+    static_assert(offsetof(WkstaInfo100, verMajor) == 24u);
+    static_assert(offsetof(WkstaInfo100, verMinor) == 28u);
+    static_assert(sizeof(ServerInfo101) == 40u);
+    static_assert(offsetof(ServerInfo101, versionMajor) == 16u);
+    static_assert(offsetof(ServerInfo101, versionMinor) == 20u);
+#else
+    static_assert(sizeof(WkstaInfo100) == 20u);
+    static_assert(offsetof(WkstaInfo100, verMajor) == 12u);
+    static_assert(offsetof(WkstaInfo100, verMinor) == 16u);
+    static_assert(sizeof(ServerInfo101) == 24u);
+    static_assert(offsetof(ServerInfo101, versionMajor) == 8u);
+    static_assert(offsetof(ServerInfo101, versionMinor) == 12u);
+#endif
 
     using PFN_GetVersionExW = BOOL (WINAPI *)(LPOSVERSIONINFOW);
     using PFN_GetVersionExA = BOOL (WINAPI *)(LPOSVERSIONINFOA);
@@ -70,7 +226,14 @@ private:
     using PFN_RtlGetDeviceFamilyInfoEnum = VOID (NTAPI *)(PULONGLONG, PULONG, PULONG);
     using PFN_RtlVerifyVersionInfo = NTSTATUS (NTAPI *)(PRTL_OSVERSIONINFOEXW, ULONG, ULONGLONG);
     using PFN_BrandingFormatString = PWSTR (WINAPI *)(PCWSTR);
+    using PFN_NetWkstaGetInfo = DWORD (WINAPI *)(LPCWSTR, DWORD, LPBYTE*);
+    using PFN_NetServerGetInfo = DWORD (WINAPI *)(LPCWSTR, DWORD, LPBYTE*);
 
+    static inline SRWLOCK s_attachLock = SRWLOCK_INIT;
+    static inline std::atomic<bool> s_brandingEnabled{false};
+    static inline std::atomic<bool> s_brandingHooked{false};
+    static inline std::atomic<bool> s_wkstaHooked{false};
+    static inline std::atomic<bool> s_serverHooked{false};
     static inline PFN_GetVersionExW s_getVersionExWOrig = nullptr;
     static inline PFN_GetVersionExA s_getVersionExAOrig = nullptr;
     static inline PFN_GetVersion    s_getVersionOrig    = nullptr;
@@ -79,6 +242,8 @@ private:
     static inline PFN_RtlGetDeviceFamilyInfoEnum s_rtlGetDeviceFamilyInfoEnumOrig = nullptr;
     static inline PFN_RtlVerifyVersionInfo s_rtlVerifyVersionInfoOrig = nullptr;
     static inline PFN_BrandingFormatString s_brandingFormatStringOrig = nullptr;
+    static inline PFN_NetWkstaGetInfo s_netWkstaGetInfoOrig = nullptr;
+    static inline PFN_NetServerGetInfo s_netServerGetInfoOrig = nullptr;
 
     static inline void HookProc(HMODULE hMod, LPCSTR name, LPVOID detour, LPVOID* orig) noexcept
     {
@@ -542,6 +707,48 @@ private:
         }
 
         return s_brandingFormatStringOrig ? s_brandingFormatStringOrig(pstrFormat) : nullptr;
+    }
+
+    static DWORD WINAPI NetWkstaGetInfo_hook(LPCWSTR servername, DWORD level, LPBYTE* bufptr)
+    {
+        if (!s_netWkstaGetInfoOrig)
+            return ERROR_INVALID_FUNCTION;
+        const DWORD status = s_netWkstaGetInfoOrig(servername, level, bufptr);
+        if (status == 0u &&
+            (!servername || *servername == L'\0') &&
+            bufptr && *bufptr &&
+            (level == 100u || level == 101u || level == 102u))
+        {
+            SpoofConfig cfg = {};
+            if (SpoofConfigStore::GetSnapshot(cfg) && !cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+            {
+                auto* info = reinterpret_cast<WkstaInfo100*>(*bufptr);
+                info->verMajor = cfg.major;
+                info->verMinor = cfg.minor;
+            }
+        }
+        return status;
+    }
+
+    static DWORD WINAPI NetServerGetInfo_hook(LPCWSTR servername, DWORD level, LPBYTE* bufptr)
+    {
+        if (!s_netServerGetInfoOrig)
+            return ERROR_INVALID_FUNCTION;
+        const DWORD status = s_netServerGetInfoOrig(servername, level, bufptr);
+        if (status == 0u &&
+            (!servername || *servername == L'\0') &&
+            bufptr && *bufptr &&
+            (level == 101u || level == 102u))
+        {
+            SpoofConfig cfg = {};
+            if (SpoofConfigStore::GetSnapshot(cfg) && !cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+            {
+                auto* info = reinterpret_cast<ServerInfo101*>(*bufptr);
+                info->versionMajor = (info->versionMajor & 0xF0000000u) | (cfg.major & 0x0FFFFFFFu);
+                info->versionMinor = cfg.minor;
+            }
+        }
+        return status;
     }
 };
 

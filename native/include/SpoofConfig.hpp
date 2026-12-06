@@ -22,6 +22,7 @@ enum SpoofFlags : uint32_t {
     SpoofRegistry       = 1u << 2,
     SpoofBranding       = 1u << 3,
     PropagateToChildren = 1u << 4,
+    MonitorChildrenOnly = 1u << 5,
 };
 
 struct SpoofConfig {
@@ -315,30 +316,49 @@ private:
 
 class SpoofConfigStore {
 public:
-    static inline void Set(const SpoofConfig& cfg) noexcept
+    static inline bool Set(const SpoofConfig& cfg, bool globalManaged = false) noexcept
     {
         AcquireSRWLockExclusive(&s_lock);
+        size_t slot = 0;
+        for (; slot < s_versionCount; ++slot)
+        {
+            if (wcscmp(s_versions[slot].wide, cfg.versionStringW) == 0)
+                break;
+        }
+        if (slot == s_versionCount)
+        {
+            if (s_versionCount == ARRAYSIZE(s_versions))
+            {
+                ReleaseSRWLockExclusive(&s_lock);
+                return false;
+            }
+            std::memcpy(s_versions[slot].wide, cfg.versionStringW, sizeof(cfg.versionStringW));
+            std::memcpy(s_versions[slot].ansi, cfg.versionStringA, sizeof(cfg.versionStringA));
+            s_versions[slot].wideLength = cfg.versionStringWLen;
+            s_versions[slot].ansiLength = cfg.versionStringALen;
+            ++s_versionCount;
+        }
+        s_published = &s_versions[slot];
         s_config = cfg;
-        if (cfg.versionStringWLen > 0u && cfg.versionStringWLen <= ARRAYSIZE(s_publishedVersionW))
-        {
-            std::memcpy(s_publishedVersionW, cfg.versionStringW, cfg.versionStringWLen * sizeof(wchar_t));
-            s_publishedVersionW[ARRAYSIZE(s_publishedVersionW) - 1] = L'\0';
-            s_publishedVersionWLen = cfg.versionStringWLen;
-        }
-        if (cfg.versionStringALen > 0u && cfg.versionStringALen <= ARRAYSIZE(s_publishedVersionA))
-        {
-            std::memcpy(s_publishedVersionA, cfg.versionStringA, cfg.versionStringALen);
-            s_publishedVersionA[ARRAYSIZE(s_publishedVersionA) - 1] = '\0';
-            s_publishedVersionALen = cfg.versionStringALen;
-        }
+        s_globalManaged = globalManaged;
         ReleaseSRWLockExclusive(&s_lock);
+        return true;
     }
 
     static inline void Clear() noexcept
     {
         AcquireSRWLockExclusive(&s_lock);
         std::memset(&s_config, 0, sizeof(s_config));
+        s_globalManaged = false;
         ReleaseSRWLockExclusive(&s_lock);
+    }
+
+    static inline bool IsGlobalManaged() noexcept
+    {
+        AcquireSRWLockShared(&s_lock);
+        const bool managed = s_config.active && s_globalManaged;
+        ReleaseSRWLockShared(&s_lock);
+        return managed;
     }
 
     static inline bool GetSnapshot(SpoofConfig& out) noexcept
@@ -356,17 +376,15 @@ public:
     static inline bool GetVersionStringW(LPCWSTR* outStr, UINT* outLen) noexcept
     {
         AcquireSRWLockShared(&s_lock);
-        const bool ok = s_config.active &&
-                        s_config.HasFlag(SpoofFlags::SpoofSystemFiles) &&
-                        s_publishedVersionWLen > 0u;
-        const UINT len = s_publishedVersionWLen;
+        const auto* published = s_published;
+        const bool ok = s_config.active && s_config.HasFlag(SpoofFlags::SpoofSystemFiles) && published;
         ReleaseSRWLockShared(&s_lock);
         if (ok)
         {
             if (outStr)
-                *outStr = s_publishedVersionW;
+                *outStr = published->wide;
             if (outLen)
-                *outLen = len;
+                *outLen = published->wideLength;
         }
         return ok;
     }
@@ -374,28 +392,32 @@ public:
     static inline bool GetVersionStringA(LPCSTR* outStr, UINT* outLen) noexcept
     {
         AcquireSRWLockShared(&s_lock);
-        const bool ok = s_config.active &&
-                        s_config.HasFlag(SpoofFlags::SpoofSystemFiles) &&
-                        s_publishedVersionALen > 0u;
-        const UINT len = s_publishedVersionALen;
+        const auto* published = s_published;
+        const bool ok = s_config.active && s_config.HasFlag(SpoofFlags::SpoofSystemFiles) && published;
         ReleaseSRWLockShared(&s_lock);
         if (ok)
         {
             if (outStr)
-                *outStr = s_publishedVersionA;
+                *outStr = published->ansi;
             if (outLen)
-                *outLen = len;
+                *outLen = published->ansiLength;
         }
         return ok;
     }
 
 private:
+    struct PublishedVersion {
+        wchar_t wide[64];
+        char ansi[64];
+        UINT wideLength;
+        UINT ansiLength;
+    };
     static inline SRWLOCK s_lock = SRWLOCK_INIT;
     static inline SpoofConfig s_config = {};
-    static inline wchar_t s_publishedVersionW[64] = {};
-    static inline uint32_t s_publishedVersionWLen = 0u;
-    static inline char s_publishedVersionA[64] = {};
-    static inline uint32_t s_publishedVersionALen = 0u;
+    static inline PublishedVersion s_versions[128] = {};
+    static inline size_t s_versionCount = 0u;
+    static inline const PublishedVersion* s_published = nullptr;
+    static inline bool s_globalManaged = false;
 };
 
 }

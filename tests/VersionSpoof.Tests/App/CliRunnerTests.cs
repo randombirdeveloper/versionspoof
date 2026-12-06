@@ -124,6 +124,55 @@ public sealed class CliRunnerTests
     }
 
     [Fact]
+    public void SessionPreviewLaunchesWithoutATarget()
+    {
+        var profile = _parser.BuildProfile(_parser.Parse(["--session", "--preset", "win10_22h2"]), _presets);
+        profile.Flags &= ~SpoofLayerFlags.PropagateToChildren;
+        var preview = new CliCommandFormatter(_presets).FormatCommand(profile);
+        var (runner, stdout, stderr) = CreateRunner();
+
+        Assert.Equal("VersionSpoof.exe --preset win10_22h2 --session", preview);
+        Assert.Equal(0, runner.Run(preview.Split(' ').Skip(1).ToArray()));
+        Assert.True(_launcher.LastLaunchedProfile?.StartsCommandSession());
+        Assert.Contains("Command Prompt session", stdout.ToString(), StringComparison.Ordinal);
+        Assert.Empty(stderr.ToString());
+    }
+
+    [Fact]
+    public void SavedSessionProfileLaunchesWithoutATarget()
+    {
+        var profile = _parser.BuildProfile(_parser.Parse(["--session"]), _presets);
+        profile.Name = "LegacySession";
+        _repository.SaveProfile(profile);
+        var (runner, _, _) = CreateRunner();
+
+        Assert.Equal(0, runner.Run(["--profile", profile.Name]));
+        Assert.True(_launcher.LastLaunchedProfile?.StartsCommandSession());
+    }
+
+    [Theory]
+    [InlineData("--no-children")]
+    [InlineData("--test")]
+    [InlineData(@"C:\Apps\tool.exe")]
+    public void SessionRejectsConflictingArguments(string argument)
+    {
+        var (runner, _, stderr) = CreateRunner();
+
+        Assert.Equal(2, runner.Run(["--session", argument]));
+        Assert.Contains("--session cannot be combined", stderr.ToString(), StringComparison.Ordinal);
+        Assert.Null(_launcher.LastLaunchedProfile);
+    }
+
+    [Fact]
+    public void LaunchWithoutSessionOrTargetReturnsTwo()
+    {
+        var (runner, _, _) = CreateRunner();
+
+        Assert.Equal(2, runner.Run(["--preset", "win10_22h2"]));
+        Assert.Null(_launcher.LastLaunchedProfile);
+    }
+
+    [Fact]
     public void VerificationTestReturnsZeroOnPassAndOneOnFailure()
     {
         var (runner, stdout, _) = CreateRunner("en");

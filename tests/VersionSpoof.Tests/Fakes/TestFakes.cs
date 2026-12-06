@@ -78,12 +78,14 @@ internal sealed class FakeVerificationService : IVerificationService
         ]
     };
 
+    public Task<ProbeReport>? PendingReport { get; set; }
+
     public SpoofProfile? LastProbedProfile { get; private set; }
 
     public Task<ProbeReport> RunLiveProbeAsync(SpoofProfile profile, CancellationToken cancellationToken = default)
     {
         LastProbedProfile = profile.Clone();
-        return Task.FromResult(ReportToReturn);
+        return PendingReport ?? Task.FromResult(ReportToReturn);
     }
 }
 

@@ -5,6 +5,8 @@ namespace VersionSpoof.Infrastructure.Interop;
 [StructLayout(LayoutKind.Sequential)]
 public unsafe struct NativeLaunchConfig
 {
+    internal const uint NewConsoleFlag = 1u << 31;
+
     public uint StructSize;
     public uint Major;
     public uint Minor;

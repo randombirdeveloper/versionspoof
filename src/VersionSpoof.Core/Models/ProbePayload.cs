@@ -17,5 +17,8 @@ public sealed class ProbePayload
     public string? RegProductName { get; set; }
     public string? RegReleaseId { get; set; }
     public string? RegEditionId { get; set; }
-    public int DeviceFamily { get; set; }
+    public int DeviceFamily { get; set; } = -1;
+    public string? WmiVersion { get; set; }
+    public string? WmiCaption { get; set; }
+    public string? ChildCmdVer { get; set; }
 }

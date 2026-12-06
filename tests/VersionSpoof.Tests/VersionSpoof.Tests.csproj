@@ -16,6 +16,7 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
+    <ProjectReference Include="..\..\src\VersionSpoof.Service\VersionSpoof.Service.csproj" />
     <ProjectReference Include="..\..\src\VersionSpoof.Core\VersionSpoof.Core.csproj" />
     <ProjectReference Include="..\..\src\VersionSpoof.Infrastructure\VersionSpoof.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\VersionSpoof.App\VersionSpoof.App.csproj" />

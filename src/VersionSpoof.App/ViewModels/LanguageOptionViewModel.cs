@@ -7,7 +7,7 @@ public sealed class LanguageOptionViewModel(string code, string displayName, boo
     private bool _isSelected = isSelected;
 
     public string Code { get; } = code;
-    public string ShortLabel { get; } = code.ToUpperInvariant();
+    public string FlagImageSource { get; } = $"/VersionSpoof;component/Assets/Flags/{code}.png";
     public string DisplayName { get; } = displayName;
 
     public bool IsSelected

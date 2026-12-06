@@ -1,6 +1,7 @@
 using VersionSpoof.App.Services;
 using VersionSpoof.App.ViewModels;
 using VersionSpoof.Core.Models;
+using VersionSpoof.Core.Interfaces;
 using VersionSpoof.Core.Services;
 using VersionSpoof.Tests.Fakes;
 using Xunit;
@@ -19,7 +20,7 @@ public sealed class MainViewModelTests
     private readonly DiagnosticsLogService _log = new();
     private readonly BuiltInPresetCatalog _presets = new();
 
-    private MainViewModel CreateViewModel(string language = "en")
+    private MainViewModel CreateViewModel(string language = "en", IGlobalSpoofController? globalController = null)
     {
         var localization = TestPaths.CreateLocalization(language);
         var validator = new ProfileValidator(_fileSystem);
@@ -37,7 +38,7 @@ public sealed class MainViewModelTests
             _dialogs,
             _clipboard,
             _theme,
-            _log);
+            _log, globalController);
     }
 
     [Fact]
@@ -107,6 +108,34 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public async Task VerificationProgressEndsWhenTheProbeReturns()
+    {
+        var report = new TaskCompletionSource<ProbeReport>(TaskCreationOptions.RunContinuationsAsynchronously);
+        _verifier.PendingReport = report.Task;
+        var vm = CreateViewModel("en");
+        var commandCompleted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.VerifyCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (vm.VerifyCommand.CanExecute(null))
+            {
+                commandCompleted.TrySetResult();
+            }
+        };
+
+        vm.VerifyCommand.Execute(null);
+
+        Assert.True(vm.IsVerifying);
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+
+        report.SetResult(_verifier.ReportToReturn);
+        await commandCompleted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+
+        Assert.False(vm.IsVerifying);
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+        Assert.NotEmpty(vm.VerificationChecks);
+    }
+
+    [Fact]
     public async Task VerifyCommandHandlesRapidMultiLayerBatchSafely()
     {
         _verifier.ReportToReturn = new ProbeReport
@@ -134,6 +163,76 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void LaunchAvailabilityFollowsScopeAndExecutableSelection()
+    {
+        var vm = CreateViewModel("tr");
+
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+        Assert.Empty(vm.TargetLaunchHint);
+
+        _launcher.ArchitectureToReturn = 0;
+        vm.TargetPath = @"C:\Apps\invalid.exe";
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+        Assert.NotEmpty(vm.TargetLaunchHint);
+
+        _launcher.ArchitectureToReturn = 64;
+        vm.TargetPath = @"C:\Apps\library.dll";
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+
+        vm.TargetPath = @"C:\Apps\valid.EXE ";
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+        Assert.Empty(vm.TargetLaunchHint);
+
+        vm.TargetPath = string.Empty;
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+
+        vm.SelectAllApplicationsScopeCommand.Execute(null);
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+    }
+
+    [Fact]
+    public void SessionShowsPropagationEnabledAndKeepsSpecificApplicationPreference()
+    {
+        var vm = CreateViewModel("tr");
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        vm.EffectivePropagateToChildren = false;
+
+        vm.SelectAllApplicationsScopeCommand.Execute(null);
+        Assert.True(vm.EffectivePropagateToChildren);
+        vm.EffectivePropagateToChildren = false;
+        Assert.True(vm.EffectivePropagateToChildren);
+        Assert.Contains("--session", vm.CliPreview, StringComparison.Ordinal);
+        Assert.DoesNotContain("--no-children", vm.CliPreview, StringComparison.Ordinal);
+
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        Assert.False(vm.EffectivePropagateToChildren);
+        Assert.Contains("--no-children", vm.CliPreview, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void LaunchButtonNamesTheActionForTheCurrentScopeAndLanguage()
+    {
+        var vm = CreateViewModel("tr");
+
+        Assert.Equal("Komut İstemi Aç", vm.LaunchButtonLabel);
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        Assert.Equal("Başlat", vm.LaunchButtonLabel);
+        Assert.False(vm.LaunchCommand.CanExecute(null));
+
+        vm.SelectLanguageCommand.Execute("en");
+        Assert.Equal("Launch", vm.LaunchButtonLabel);
+
+        vm.SelectAllApplicationsScopeCommand.Execute(null);
+        Assert.Equal("Open Command Prompt", vm.LaunchButtonLabel);
+        Assert.True(vm.LaunchCommand.CanExecute(null));
+    }
+
+    [Fact]
     public async Task LaunchInAllApplicationsModeSucceedsWithoutTargetPath()
     {
         var vm = CreateViewModel("en");
@@ -145,6 +244,19 @@ public sealed class MainViewModelTests
         Assert.NotNull(_launcher.LastLaunchedProfile);
         Assert.Equal(TargetScope.AllApplications, _launcher.LastLaunchedProfile.TargetScope);
         Assert.Equal("Success", vm.StatusKind);
+    }
+
+    [Fact]
+    public void SelectingLanguageCodeViaBindingUpdatesLabelsAndPersistsSetting()
+    {
+        var vm = CreateViewModel("en");
+        var originalLabel = vm.Loc["Label_Language"];
+
+        vm.CurrentLanguage = "tr";
+
+        Assert.Equal("tr", vm.CurrentLanguage);
+        Assert.NotEqual(originalLabel, vm.Loc["Label_Language"]);
+        Assert.Equal("tr", _repository.LoadSettings().LanguageCode);
     }
 
     [Fact]
@@ -235,6 +347,24 @@ public sealed class MainViewModelTests
     }
 
     [Fact]
+    public void IdleStatusAndUnknownTargetArchitectureHaveNoLabel()
+    {
+        var vm = CreateViewModel("en");
+
+        Assert.Empty(vm.StatusText);
+        Assert.Empty(vm.TargetArchLabel);
+
+        vm.TargetPath = @"C:\Apps\sample.exe";
+        Assert.Equal(vm.Loc["Arch_64"], vm.TargetArchLabel);
+
+        vm.TargetPath = string.Empty;
+        vm.SelectLanguageCommand.Execute("tr");
+
+        Assert.Empty(vm.TargetArchLabel);
+        Assert.Empty(vm.StatusText);
+    }
+
+    [Fact]
     public async Task LaunchCommandValidatesTargetAndLaunchesProcess()
     {
         _fileSystem.ExistingFiles.Add(@"C:\Apps\sample.exe");
@@ -250,5 +380,205 @@ public sealed class MainViewModelTests
         Assert.NotNull(_launcher.LastLaunchedProfile);
         Assert.Equal(@"C:\Apps\sample.exe", _launcher.LastLaunchedProfile.TargetPath);
         Assert.Equal("Success", vm.StatusKind);
+    }
+
+    [Fact]
+    public async Task GlobalStartupLaunchWaitsForServiceAndKeepsGlobalScope()
+    {
+        _fileSystem.ExistingFiles.Add(@"C:\Apps\Unity Hub.exe");
+        _dialogs.NextExecutablePath = @"C:\Apps\Unity Hub.exe";
+        var global = new DeferredGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        vm.LaunchGlobalApplicationCommand.CanExecuteChanged += (_, _) =>
+        {
+            if (vm.LaunchGlobalApplicationCommand.CanExecute(null))
+            {
+                completed.TrySetResult();
+            }
+        };
+        vm.LaunchGlobalApplicationCommand.Execute(null);
+        Assert.Null(_launcher.LastLaunchedProfile);
+        Assert.Equal("enable", global.Request?.Operation);
+        global.Response.SetResult(new(new(true, [])));
+        await completed.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.NotNull(_launcher.LastLaunchedProfile);
+        Assert.Equal(@"C:\Apps\Unity Hub.exe", _launcher.LastLaunchedProfile.TargetPath);
+        Assert.Equal(TargetScope.SpecificApplication, _launcher.LastLaunchedProfile.TargetScope);
+        Assert.True(_launcher.LastLaunchedProfile.Flags.HasFlag(SpoofLayerFlags.PropagateToChildren));
+        Assert.False(_launcher.LastLaunchedProfile.WaitForExit);
+        Assert.Equal(TargetScope.MachineWide, vm.TargetScope);
+        Assert.Equal("Success", vm.StatusKind);
+    }
+
+    [Fact]
+    public async Task FailedGlobalServiceRequestPreventsStartupLaunch()
+    {
+        _fileSystem.ExistingFiles.Add(@"C:\Apps\Unity Hub.exe");
+        _dialogs.NextExecutablePath = @"C:\Apps\Unity Hub.exe";
+        var global = new DeferredGlobalController();
+        global.Response.SetResult(new(new(false, []), 5));
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.LaunchGlobalApplicationCommand.Execute(null);
+        await Task.Yield();
+        Assert.Null(_launcher.LastLaunchedProfile);
+        Assert.Equal("Error", vm.StatusKind);
+    }
+
+    [Fact]
+    public void GlobalStartupLaunchHonorsExclusionsBeforeEnablingService()
+    {
+        _fileSystem.ExistingFiles.Add(@"C:\Apps\Unity Hub.exe");
+        _dialogs.NextExecutablePath = @"C:\Apps\Unity Hub.exe";
+        var global = new DeferredGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.GlobalExcludedPaths = @"C:\Apps\Unity Hub.exe";
+        vm.LaunchGlobalApplicationCommand.Execute(null);
+        Assert.Null(global.Request);
+        Assert.Null(_launcher.LastLaunchedProfile);
+        Assert.Equal("Error", vm.StatusKind);
+    }
+
+    [Fact]
+    public async Task GlobalLaunchCommandTogglesStartAndStop()
+    {
+        var global = new SequenceGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+
+        Assert.False(vm.IsGlobalModeEnabled);
+        Assert.False(vm.IsGlobalStopPrimary);
+        Assert.Equal(vm.Loc["Global_Enable"], vm.LaunchButtonLabel);
+
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+        Assert.Equal("enable", global.Operations[0]);
+        Assert.True(vm.IsGlobalModeEnabled);
+        Assert.True(vm.IsGlobalStopPrimary);
+        Assert.Equal(vm.Loc["Global_Disable"], vm.LaunchButtonLabel);
+
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+        Assert.Equal("disable", global.Operations[1]);
+        Assert.False(vm.IsGlobalModeEnabled);
+        Assert.False(vm.IsGlobalStopPrimary);
+        Assert.Equal(vm.Loc["Global_Enable"], vm.LaunchButtonLabel);
+    }
+
+    [Fact]
+    public async Task EditingAnActivePolicyRequiresAnExplicitApply()
+    {
+        var global = new CapturingGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+        var original = global.LastRequest;
+        vm.Exclusions.AddMany([@"C:\Apps\Example.exe"]);
+        vm.GlobalAllSessions = true;
+        Assert.Same(original, global.LastRequest);
+        Assert.True(vm.HasPendingGlobalChanges);
+        Assert.Equal(vm.Loc["Global_ApplyChanges"], vm.LaunchButtonLabel);
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+        Assert.Equal("enable", global.LastRequest?.Operation);
+        Assert.Null(global.LastRequest?.Policy?.SessionId);
+        Assert.Equal(@"C:\Apps\Example.exe", Assert.Single(global.LastRequest?.Policy?.ExcludedPaths ?? []));
+        Assert.False(vm.HasPendingGlobalChanges);
+    }
+
+    [Fact]
+    public void CleanupSelectAllSynchronizesAllSixCleanupOptions()
+    {
+        var vm = CreateViewModel("en");
+        Assert.False(vm.CleanupSelectAll);
+        Assert.False(vm.CanExecuteCleanup);
+
+        vm.CleanupSelectAll = true;
+        Assert.True(vm.CleanupRemoveService);
+        Assert.True(vm.CleanupRemoveContextMenu);
+        Assert.True(vm.CleanupRemoveIfeo);
+        Assert.True(vm.CleanupRemovePersistedPolicy);
+        Assert.True(vm.CleanupRemoveServiceFiles);
+        Assert.True(vm.CleanupRemoveSavedProfiles);
+        Assert.True(vm.CanExecuteCleanup);
+
+        vm.CleanupRemoveContextMenu = false;
+        Assert.False(vm.CleanupSelectAll);
+        Assert.True(vm.CanExecuteCleanup);
+
+        vm.CleanupRemoveContextMenu = true;
+        Assert.True(vm.CleanupSelectAll);
+
+        vm.CleanupSelectAll = false;
+        Assert.False(vm.CleanupRemoveService);
+        Assert.False(vm.CleanupRemoveSavedProfiles);
+        Assert.False(vm.CanExecuteCleanup);
+    }
+
+    [Fact]
+    public async Task GlobalAppRulesAndProcessQuickActionsPopulatePolicy()
+    {
+        var global = new CapturingGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.GlobalRuleTargetInput = "Unity Hub.exe";
+        vm.AddGlobalAppRuleCommand.Execute(null);
+        Assert.Single(vm.GlobalAppRules);
+
+        vm.GlobalOnlyMatchingRules = true;
+        vm.GlobalPersistAcrossRestarts = true;
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.NotNull(global.LastRequest?.Policy);
+        Assert.True(global.LastRequest.Policy.OnlyMatchingRules);
+        Assert.True(global.LastRequest.Policy.PersistAcrossRestarts);
+        Assert.Single(global.LastRequest.Policy.AppRules!);
+        Assert.Equal("Unity Hub.exe", global.LastRequest.Policy.AppRules![0].Target);
+        Assert.Single(vm.GlobalProcesses);
+
+        var item = vm.GlobalProcesses[0];
+        vm.ExcludeGlobalProcessCommand.Execute(item);
+        vm.AddGlobalProcessIfeoCommand.Execute(item);
+        vm.AddGlobalProcessRuleCommand.Execute(item);
+        Assert.Contains(@"C:\Games\Sample.exe", vm.GlobalExcludedPaths, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Sample.exe", vm.GlobalIfeoTargets, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(2, vm.GlobalAppRules.Count);
+    }
+
+    private sealed class CapturingGlobalController : IGlobalSpoofController
+    {
+        public GlobalSpoofRequest? LastRequest { get; private set; }
+        public Task<GlobalSpoofResponse> ExecuteAsync(GlobalSpoofRequest request, CancellationToken cancellationToken = default)
+        {
+            LastRequest = request;
+            GlobalProcessState[] processes = [new(4242, 100L, @"C:\Games\Sample.exe", 0, true, GlobalCaptureMode.PreStart)];
+            return Task.FromResult(new GlobalSpoofResponse(new(request.Operation == "enable", processes)));
+        }
+    }
+
+    private sealed class SequenceGlobalController : IGlobalSpoofController
+    {
+        public List<string> Operations { get; } = [];
+        public Task<GlobalSpoofResponse> ExecuteAsync(GlobalSpoofRequest request, CancellationToken cancellationToken = default)
+        {
+            Operations.Add(request.Operation);
+            return Task.FromResult(new GlobalSpoofResponse(new(request.Operation == "enable", [])));
+        }
+    }
+
+    private sealed class DeferredGlobalController : IGlobalSpoofController
+    {
+        public TaskCompletionSource<GlobalSpoofResponse> Response { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public GlobalSpoofRequest? Request { get; private set; }
+        public Task<GlobalSpoofResponse> ExecuteAsync(GlobalSpoofRequest request, CancellationToken cancellationToken = default)
+        {
+            Request = request;
+            return Response.Task;
+        }
     }
 }

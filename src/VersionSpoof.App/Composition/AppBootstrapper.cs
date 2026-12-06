@@ -17,6 +17,10 @@ public sealed class AppBootstrapper
     public IProfileValidator ProfileValidator { get; }
     public ICliParser CliParser { get; }
     public ICliCommandFormatter CliCommandFormatter { get; }
+    public IGlobalSpoofController GlobalController { get; } = new ElevatedGlobalController();
+    public IShellContextMenuService ShellContextMenuService { get; }
+    public ISystemCleanupService SystemCleanupService { get; }
+    public IGlobalStatusReader GlobalStatusReader { get; }
     public ISpoofLauncher SpoofLauncher { get; }
     public IProbePayloadEvaluator ProbePayloadEvaluator { get; }
     public IVerificationService VerificationService { get; }
@@ -38,7 +42,7 @@ public sealed class AppBootstrapper
 
         LocalizationService = new JsonLocalizationService(preferredLanguage: settings.LanguageCode);
         PresetCatalog = new BuiltInPresetCatalog();
-        ProfileValidator = new ProfileValidator(FileSystem);
+        ProfileValidator = new ProfileValidator(FileSystem, PresetCatalog);
         CliParser = new CliArgumentParser();
         CliCommandFormatter = new CliCommandFormatter(PresetCatalog);
         SpoofLauncher = new NativeSpoofLauncher(LocalizationService);
@@ -49,6 +53,9 @@ public sealed class AppBootstrapper
         ThemeService = new WpfThemeService();
         WindowChromeService = new DwmWindowChromeService();
         DiagnosticsLogService = new DiagnosticsLogService();
+        ShellContextMenuService = new ShellContextMenuService();
+        SystemCleanupService = new ElevatedCleanupController(new SystemCleanupService(ShellContextMenuService, GlobalController));
+        GlobalStatusReader = new SharedPolicyStatusReader();
 
         CliRunner = new CliRunner(
             CliParser,
@@ -57,7 +64,7 @@ public sealed class AppBootstrapper
             ProfileValidator,
             SpoofLauncher,
             VerificationService,
-            LocalizationService);
+            LocalizationService, globalController: GlobalController);
     }
 
     public MainViewModel CreateMainViewModel()
@@ -74,6 +81,10 @@ public sealed class AppBootstrapper
             DialogService,
             ClipboardService,
             ThemeService,
-            DiagnosticsLogService);
+            DiagnosticsLogService,
+            GlobalController,
+            ShellContextMenuService,
+            SystemCleanupService,
+            GlobalStatusReader);
     }
 }

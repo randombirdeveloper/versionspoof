@@ -3,7 +3,7 @@ using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.Core.Services;
 
-public sealed class ProfileValidator(IFileSystem fileSystem) : IProfileValidator
+public sealed class ProfileValidator(IFileSystem fileSystem, IPresetCatalog? presetCatalog = null) : IProfileValidator
 {
     public ValidationResult Validate(SpoofProfile profile, bool requireTargetPath)
     {
@@ -87,6 +87,63 @@ public sealed class ProfileValidator(IFileSystem fileSystem) : IProfileValidator
             }
         }
 
-        return errors.Count == 0 ? ValidationResult.Valid() : ValidationResult.Invalid(errors);
+        return new ValidationResult { Errors = errors, Warnings = GetVersionWarnings(profile) };
+    }
+
+    public IReadOnlyList<ValidationWarning> GetVersionWarnings(SpoofProfile profile)
+    {
+        var warnings = new List<ValidationWarning>();
+        if (presetCatalog is null)
+        {
+            return warnings;
+        }
+
+        var candidates = presetCatalog.GetAll().Where(p => p.Id != "custom"
+            && p.Major == profile.Major && p.Minor == profile.Minor && p.Build == profile.Build).ToArray();
+        var preset = presetCatalog.GetById(profile.PresetId);
+        if (preset is not null && preset.Id != "custom")
+        {
+            if (preset.Major != profile.Major || preset.Minor != profile.Minor || preset.Build != profile.Build)
+            {
+                warnings.Add(new("Field_Build", "Validation_WarnPresetBuild"));
+            }
+
+            candidates = [preset];
+        }
+
+        if (candidates.Length == 0)
+        {
+            return warnings;
+        }
+
+        if (!string.IsNullOrWhiteSpace(profile.DisplayVersion) &&
+            candidates.All(p => !string.Equals(p.DisplayVersion, profile.DisplayVersion.Trim(), StringComparison.OrdinalIgnoreCase)
+                && (!string.IsNullOrEmpty(p.DisplayVersion) ||
+                    !string.Equals(p.ReleaseId, profile.DisplayVersion.Trim(), StringComparison.OrdinalIgnoreCase))))
+        {
+            warnings.Add(new("Field_DisplayVersion", "Validation_WarnDisplayVersion"));
+        }
+
+        var family = WindowsProductFamily(profile.ProductName);
+        if (family is not null && candidates.All(p => !string.Equals(
+            WindowsProductFamily(p.ProductName), family, StringComparison.OrdinalIgnoreCase)))
+        {
+            warnings.Add(new("Field_ProductName", "Validation_WarnProductFamily"));
+        }
+
+        return warnings;
+    }
+
+    private static string? WindowsProductFamily(string productName)
+    {
+        var words = productName.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        if (words.Length < 2 || !string.Equals(words[0], "Windows", StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
+
+        return words[1].Equals("Server", StringComparison.OrdinalIgnoreCase) && words.Length >= 3
+            ? $"{words[1]} {words[2]}"
+            : words[1];
     }
 }

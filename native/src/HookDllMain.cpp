@@ -1,74 +1,191 @@
-#include "SpoofConfig.hpp"
+#include "HookControl.hpp"
+#include "GlobalPolicyShared.hpp"
 #include "PebSpoofer.hpp"
 #include "OsVersionHooks.hpp"
 #include "RegistryHooks.hpp"
 #include "FileVersionHooks.hpp"
 #include "ChildProcessHooks.hpp"
+#include "WmiHooks.hpp"
 #include <MinHook.h>
 
 namespace vspoof {
 
 class HookController {
 public:
-    static inline bool Attach() noexcept
+    static inline DWORD Control(HookControlRequest& request) noexcept
     {
-        SpoofConfig cfg = {};
-        if (!SpoofConfigLoader::LoadFromEnvironment(cfg))
-            return true;
-
-        SpoofConfigStore::Set(cfg);
-
-        if (cfg.HasFlag(SpoofFlags::SpoofPeb))
+        if (request.size != sizeof(request) || request.version != 1u)
+            return ERROR_REVISION_MISMATCH;
+        AcquireSRWLockExclusive(&s_controlLock);
+        DWORD error = ERROR_SUCCESS;
+        if (request.operation == HookOperation::ApplyEnvironment)
         {
-            PebSpoofer::Apply(cfg);
+            if (SpoofConfigLoader::LoadFromEnvironment(request.config))
+                request.operation = HookOperation::Apply;
+            else
+            {
+                ReleaseSRWLockExclusive(&s_controlLock);
+                return ERROR_INVALID_DATA;
+            }
         }
-
-        if (MH_Initialize() != MH_OK)
-            return true;
-
-        s_minHookInitialized = true;
-
-        OsVersionHooks::Install(cfg);
-
-        if (cfg.HasFlag(SpoofFlags::SpoofRegistry))
+        if (request.leaseMilliseconds > 300000u)
         {
-            RegistryHooks::Install();
+            ReleaseSRWLockExclusive(&s_controlLock);
+            return ERROR_INVALID_PARAMETER;
         }
-
-        if (cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
+        if (request.operation == HookOperation::Apply)
         {
-            FileVersionHooks::Install();
+            if (!ValidateControlConfig(request.config))
+                error = ERROR_INVALID_PARAMETER;
+            else if (s_minHookInitialized && request.config.flags != s_installedFlags)
+                error = ERROR_NOT_SUPPORTED;
+            else
+            {
+                auto cfg = request.config;
+                SpoofConfigLoader::FormatVersionStrings(cfg);
+                if (!s_minHookInitialized)
+                {
+                    if (MH_Initialize() != MH_OK)
+                        error = ERROR_DLL_INIT_FAILED;
+                    else
+                    {
+                        s_minHookInitialized = true;
+                        s_installedFlags = cfg.flags;
+                        if (cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+                        {
+                            if (!ChildProcessHooks::Install())
+                                error = ERROR_DLL_INIT_FAILED;
+                        }
+                        else
+                        {
+                            OsVersionHooks::Install(cfg);
+                            WmiHooks::Install();
+                            if (cfg.HasFlag(SpoofFlags::SpoofRegistry) && !RegistryHooks::Install())
+                                error = ERROR_DLL_INIT_FAILED;
+                            if (cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
+                                FileVersionHooks::Install();
+                            if (cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
+                                error = ERROR_DLL_INIT_FAILED;
+                        }
+                        if (error == ERROR_SUCCESS && MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
+                            error = ERROR_DLL_INIT_FAILED;
+                        if (error != ERROR_SUCCESS)
+                        {
+                            MH_DisableHook(MH_ALL_HOOKS);
+                            MH_Uninitialize();
+                            OsVersionHooks::Cleanup();
+                            RegistryHooks::Cleanup();
+                            ChildProcessHooks::Cleanup();
+                            WmiHooks::Cleanup();
+                            s_minHookInitialized = false;
+                            s_installedFlags = 0u;
+                        }
+                    }
+                }
+                if (error == ERROR_SUCCESS)
+                {
+                    if (!cfg.HasFlag(SpoofFlags::MonitorChildrenOnly) &&
+                        cfg.HasFlag(SpoofFlags::SpoofPeb) && !PebSpoofer::Apply(cfg))
+                        error = ERROR_INVALID_DATA;
+                    if (error == ERROR_SUCCESS && request.leaseMilliseconds && !s_leaseTimer)
+                    {
+                        HMODULE pinned = nullptr;
+                        if (!GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                reinterpret_cast<LPCWSTR>(&LeaseExpired), &pinned) ||
+                            !CreateTimerQueueTimer(&s_leaseTimer, nullptr, &LeaseExpired, nullptr, 1000u, 1000u, WT_EXECUTEDEFAULT))
+                            error = GetLastError();
+                    }
+                    if (error != ERROR_SUCCESS)
+                        PebSpoofer::Restore();
+                    if (error == ERROR_SUCCESS)
+                    {
+                        s_expiresAt = request.leaseMilliseconds ? GetTickCount64() + request.leaseMilliseconds : 0u;
+                        const bool globalManaged = (request.leaseMilliseconds != 0u) || cfg.HasFlag(SpoofFlags::MonitorChildrenOnly);
+                        if (!SpoofConfigStore::Set(cfg, globalManaged))
+                        {
+                            error = ERROR_NOT_ENOUGH_MEMORY;
+                            SpoofConfigStore::Clear();
+                            PebSpoofer::Restore();
+                        }
+                    }
+                }
+            }
         }
-
-        if (cfg.HasFlag(SpoofFlags::PropagateToChildren))
+        else if (request.operation == HookOperation::Deactivate)
         {
-            ChildProcessHooks::Install();
+            s_expiresAt = 0u;
+            SpoofConfigStore::Clear();
+            PebSpoofer::Restore();
         }
-
-        MH_EnableHook(MH_ALL_HOOKS);
-        return true;
+        else if (request.operation != HookOperation::Query)
+            error = ERROR_INVALID_FUNCTION;
+        SpoofConfig snapshot = {};
+        request.active = SpoofConfigStore::GetSnapshot(snapshot) ? 1u : 0u;
+        if (request.active && error == ERROR_SUCCESS && !snapshot.HasFlag(SpoofFlags::MonitorChildrenOnly))
+        {
+            using ReadVersion = NTSTATUS (NTAPI *)(PRTL_OSVERSIONINFOW);
+            const auto read = reinterpret_cast<ReadVersion>(GetProcAddress(GetModuleHandleW(L"ntdll.dll"), "RtlGetVersion"));
+            RTL_OSVERSIONINFOW observed = {};
+            observed.dwOSVersionInfoSize = sizeof(observed);
+            if (!read || read(&observed) != 0 || observed.dwMajorVersion != snapshot.major ||
+                observed.dwMinorVersion != snapshot.minor || observed.dwBuildNumber != snapshot.build)
+                error = ERROR_INVALID_DATA;
+        }
+        request.configuredFlags = s_installedFlags;
+        request.error = error;
+        ReleaseSRWLockExclusive(&s_controlLock);
+        return error;
     }
 
     static inline void Detach(bool processTerminating) noexcept
     {
+        if (processTerminating)
+            return;
         PebSpoofer::Restore();
         SpoofConfigStore::Clear();
+        GlobalPolicyReader::Cleanup();
 
         if (!processTerminating && s_minHookInitialized)
         {
             MH_DisableHook(MH_ALL_HOOKS);
             MH_Uninitialize();
             FileVersionHooks::ClearTrackedBlocks();
+            OsVersionHooks::Cleanup();
             RegistryHooks::Cleanup();
             ChildProcessHooks::Cleanup();
+            WmiHooks::Cleanup();
             s_minHookInitialized = false;
         }
     }
 
 private:
+    static void CALLBACK LeaseExpired(void*, BOOLEAN) noexcept
+    {
+        AcquireSRWLockExclusive(&s_controlLock);
+        if (s_expiresAt && GetTickCount64() >= s_expiresAt)
+        {
+            s_expiresAt = 0u;
+            SpoofConfigStore::Clear();
+            PebSpoofer::Restore();
+        }
+        ReleaseSRWLockExclusive(&s_controlLock);
+    }
+
+    static inline HANDLE s_leaseTimer = nullptr;
+    static inline ULONGLONG s_expiresAt = 0u;
     static inline bool s_minHookInitialized = false;
+    static inline uint32_t s_installedFlags = 0u;
+    static inline SRWLOCK s_controlLock = SRWLOCK_INIT;
 };
 
+}
+
+extern "C" __declspec(dllexport) DWORD WINAPI VsControl(void* parameter)
+{
+    if (!parameter)
+        return ERROR_INVALID_PARAMETER;
+    auto& request = *static_cast<vspoof::HookControlRequest*>(parameter);
+    return vspoof::HookController::Control(request);
 }
 
 BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
@@ -77,7 +194,7 @@ BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved)
     {
     case DLL_PROCESS_ATTACH:
         DisableThreadLibraryCalls(hinstDLL);
-        vspoof::HookController::Attach();
+
         break;
 
     case DLL_PROCESS_DETACH:

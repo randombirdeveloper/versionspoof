@@ -8,15 +8,54 @@
     <StartupObject>VersionSpoof.App.Program</StartupObject>
     <PlatformTarget>x64</PlatformTarget>
     <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <ApplicationIcon>Assets\VersionSpoof.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <EnableDefaultApplicationDefinition>false</EnableDefaultApplicationDefinition>
+    <GlobalPayloadDotnet Condition="'$(DotNetHostPath)' != ''">$(DotNetHostPath)</GlobalPayloadDotnet>
+    <GlobalPayloadDotnet Condition="'$(GlobalPayloadDotnet)' == ''">$([System.IO.Path]::GetFullPath('$(MSBuildSDKsPath)\..\..\..\dotnet.exe'))</GlobalPayloadDotnet>
+  </PropertyGroup>
+  <PropertyGroup Condition="'$(SingleFileBundle)' == 'true'">
+    <PublishSingleFile>true</PublishSingleFile>
+    <EnableCompressionInSingleFile Condition="'$(SelfContained)' == 'true'">true</EnableCompressionInSingleFile>
+    <IncludeNativeLibrariesForSelfExtract>true</IncludeNativeLibrariesForSelfExtract>
+    <IncludeAllContentForSelfExtract>true</IncludeAllContentForSelfExtract>
+    <DebugType>none</DebugType>
+    <DebugSymbols>false</DebugSymbols>
+    <SatelliteResourceLanguages>en</SatelliteResourceLanguages>
   </PropertyGroup>
   <ItemGroup>
     <ProjectReference Include="..\VersionSpoof.Core\VersionSpoof.Core.csproj" />
     <ProjectReference Include="..\VersionSpoof.Infrastructure\VersionSpoof.Infrastructure.csproj" />
+    <ProjectReference Include="..\VersionSpoof.Service\VersionSpoof.Service.csproj" ReferenceOutputAssembly="false" Condition="'$(SingleFileBundle)' != 'true'" />
   </ItemGroup>
   <ItemGroup>
-    <None Include="..\..\native\out\*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
-    <None Include="..\..\native\out\*.exe" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <Resource Include="Assets\Flags\*.png" />
+    <Resource Include="Assets\VersionSpoof.ico" />
   </ItemGroup>
+  <ItemGroup Condition="'$(SingleFileBundle)' != 'true'">
+    <None Include="..\..\third_party\flag-icons\LICENSE" Link="Licenses\FlagIcons.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\third_party\lucide\LICENSE" Link="Licenses\Lucide.txt" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+    <None Include="..\..\native\out\VersionSpoof*.dll" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+    <None Include="..\..\native\out\VersionSpoofHelper*.exe" Link="%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+  <ItemGroup Condition="'$(SingleFileBundle)' == 'true'">
+    <EmbeddedResource Include="..\..\native\out\VersionSpoofBridge64.dll" LogicalName="VersionSpoof.Embedded.VersionSpoofBridge64.dll" />
+    <EmbeddedResource Include="..\..\native\out\VersionSpoofHook64.dll" LogicalName="VersionSpoof.Embedded.VersionSpoofHook64.dll" />
+    <EmbeddedResource Include="..\..\native\out\VersionSpoofHook32.dll" LogicalName="VersionSpoof.Embedded.VersionSpoofHook32.dll" />
+    <EmbeddedResource Include="..\..\native\out\VersionSpoofHelper64.exe" LogicalName="VersionSpoof.Embedded.VersionSpoofHelper64.exe" />
+    <EmbeddedResource Include="..\..\native\out\VersionSpoofHelper32.exe" LogicalName="VersionSpoof.Embedded.VersionSpoofHelper32.exe" />
+    <EmbeddedResource Include="$(ServiceSingleFilePath)" LogicalName="VersionSpoof.Embedded.VersionSpoof.Service.exe" Condition="'$(ServiceSingleFilePath)' != '' and Exists('$(ServiceSingleFilePath)')" />
+  </ItemGroup>
+  <Target Name="BuildGlobalServicePayload" AfterTargets="Build" Condition="'$(DesignTimeBuild)' != 'true' and '$(SingleFileBundle)' != 'true'">
+    <Exec Command="&quot;$(GlobalPayloadDotnet)&quot; publish &quot;$(MSBuildProjectDirectory)\..\VersionSpoof.Service\VersionSpoof.Service.csproj&quot; -c $(Configuration) -r win-x64 --self-contained true -o &quot;$(TargetDir)ServicePayload&quot; --nologo" />
+  </Target>
+  <Target Name="IncludeGlobalServicePayload" BeforeTargets="ComputeFilesToPublish" DependsOnTargets="BuildGlobalServicePayload" Condition="'$(SingleFileBundle)' != 'true'">
+    <ItemGroup>
+      <_GlobalServicePayload Include="$(TargetDir)ServicePayload\**\*" />
+      <ResolvedFileToPublish Include="@(_GlobalServicePayload)">
+        <RelativePath>ServicePayload\%(_GlobalServicePayload.RecursiveDir)%(_GlobalServicePayload.Filename)%(_GlobalServicePayload.Extension)</RelativePath>
+        <CopyToPublishDirectory>PreserveNewest</CopyToPublishDirectory>
+      </ResolvedFileToPublish>
+    </ItemGroup>
+  </Target>
 </Project>
