@@ -50,6 +50,56 @@ public sealed class MainViewModelTests
         Assert.Equal("10.0.19045.5011", vm.HostOsVersion);
         Assert.Contains("--preset win11_25h2", vm.CliPreview, StringComparison.Ordinal);
         Assert.Single(vm.LogEntries);
+        Assert.True(vm.IsAllApplicationsScope);
+        Assert.False(vm.IsSpecificApplicationScope);
+        Assert.False(vm.IsDetailedEditOpen);
+        Assert.Contains("10.0.26200.2894", vm.ActiveVersionSummary, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ScopeAndDetailedEditToggleStateProperly()
+    {
+        var vm = CreateViewModel("tr");
+
+        Assert.True(vm.IsAllApplicationsScope);
+        Assert.Equal("Ayrıntılı Düzenle", vm.DetailedEditButtonLabel);
+
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        Assert.True(vm.IsSpecificApplicationScope);
+        Assert.False(vm.IsAllApplicationsScope);
+
+        vm.ToggleDetailedEditCommand.Execute(null);
+        Assert.True(vm.IsDetailedEditOpen);
+        Assert.Equal("Ayrıntıları Gizle", vm.DetailedEditButtonLabel);
+
+        vm.SelectAllApplicationsScopeCommand.Execute(null);
+        Assert.True(vm.IsAllApplicationsScope);
+    }
+
+    [Fact]
+    public void SelectingCustomPresetAutoOpensDetailedEdit()
+    {
+        var vm = CreateViewModel("en");
+        Assert.False(vm.IsDetailedEditOpen);
+
+        var custom = vm.Presets.First(p => p.Id == "custom");
+        vm.SelectedPreset = custom;
+
+        Assert.True(vm.IsDetailedEditOpen);
+    }
+
+    [Fact]
+    public async Task LaunchInAllApplicationsModeSucceedsWithoutTargetPath()
+    {
+        var vm = CreateViewModel("en");
+        Assert.True(vm.IsAllApplicationsScope);
+
+        vm.LaunchCommand.Execute(null);
+        await Task.Delay(50);
+
+        Assert.NotNull(_launcher.LastLaunchedProfile);
+        Assert.Equal(TargetScope.AllApplications, _launcher.LastLaunchedProfile.TargetScope);
+        Assert.Equal("Success", vm.StatusKind);
     }
 
     [Fact]

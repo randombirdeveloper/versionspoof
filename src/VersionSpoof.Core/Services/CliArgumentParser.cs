@@ -294,6 +294,7 @@ public sealed class CliArgumentParser : ICliParser
 
         if (!string.IsNullOrWhiteSpace(options.TargetPath))
         {
+            profile.TargetScope = TargetScope.SpecificApplication;
             profile.TargetPath = options.TargetPath;
         }
         if (!string.IsNullOrEmpty(options.Arguments))

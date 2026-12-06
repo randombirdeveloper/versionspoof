@@ -72,7 +72,18 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
             return LaunchResult.Failed(localization.Format("Error_BridgeMissing", bridgePath));
         }
 
-        if (string.IsNullOrWhiteSpace(profile.TargetPath) || !File.Exists(profile.TargetPath))
+        var effectiveProfile = profile;
+        if (profile.TargetScope == TargetScope.AllApplications && string.IsNullOrWhiteSpace(profile.TargetPath))
+        {
+            effectiveProfile = profile.Clone();
+            effectiveProfile.TargetPath = Path.Combine(Environment.SystemDirectory, "cmd.exe");
+            effectiveProfile.Arguments = string.IsNullOrWhiteSpace(profile.Arguments)
+                ? "/K title VersionSpoof"
+                : profile.Arguments;
+            effectiveProfile.Flags |= SpoofLayerFlags.PropagateToChildren;
+        }
+
+        if (string.IsNullOrWhiteSpace(effectiveProfile.TargetPath) || !File.Exists(effectiveProfile.TargetPath))
         {
             return LaunchResult.Failed(localization.GetString("Validation_TargetNotFound"));
         }
@@ -80,7 +91,7 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
         int arch;
         try
         {
-            arch = NativeBridgeMethods.VsDetectPeArchitecture(profile.TargetPath);
+            arch = NativeBridgeMethods.VsDetectPeArchitecture(effectiveProfile.TargetPath);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
@@ -97,11 +108,11 @@ public sealed class NativeSpoofLauncher(ILocalizationService localization, strin
             return LaunchResult.Failed(localization.Format("Error_HookDllMissing", expectedHookName));
         }
 
-        var workingDirectory = string.IsNullOrWhiteSpace(profile.WorkingDirectory)
-            ? Path.GetDirectoryName(profile.TargetPath) ?? string.Empty
-            : profile.WorkingDirectory;
+        var workingDirectory = string.IsNullOrWhiteSpace(effectiveProfile.WorkingDirectory)
+            ? Path.GetDirectoryName(effectiveProfile.TargetPath) ?? string.Empty
+            : effectiveProfile.WorkingDirectory;
 
-        var config = BuildNativeConfig(profile, workingDirectory, _binDirectory);
+        var config = BuildNativeConfig(effectiveProfile, workingDirectory, _binDirectory);
 
         try
         {

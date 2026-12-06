@@ -25,6 +25,8 @@ public sealed class MainViewModel : ObservableObject
 
     private bool _suppressPresetSync;
     private bool _isBusy;
+    private bool _isDetailedEditOpen;
+    private TargetScope _targetScope = TargetScope.AllApplications;
     private string _statusText = string.Empty;
     private string _statusKind = "Ready";
     private string _cliPreview = string.Empty;
@@ -131,6 +133,9 @@ public sealed class MainViewModel : ObservableObject
         EnableAllLayersCommand = new RelayCommand(ExecuteEnableAllLayers);
         EnableMinimalLayersCommand = new RelayCommand(ExecuteEnableMinimalLayers);
         ResetPresetCommand = new RelayCommand(ExecuteResetPreset);
+        ToggleDetailedEditCommand = new RelayCommand(ExecuteToggleDetailedEdit);
+        SelectAllApplicationsScopeCommand = new RelayCommand(() => TargetScope = TargetScope.AllApplications);
+        SelectSpecificApplicationScopeCommand = new RelayCommand(() => TargetScope = TargetScope.SpecificApplication);
 
         _selectedDeviceFamily = DeviceFamilies[0];
         var defaultPreset = Presets.FirstOrDefault(p => p.Id == "win11_25h2") ?? Presets.FirstOrDefault();
@@ -153,10 +158,6 @@ public sealed class MainViewModel : ObservableObject
             {
                 SelectedSavedProfile = lastProfile;
             }
-        }
-        else if (!string.IsNullOrWhiteSpace(settings.LastTargetPath) && File.Exists(settings.LastTargetPath))
-        {
-            TargetPath = settings.LastTargetPath;
         }
 
         UpdateCliPreview();
@@ -188,6 +189,9 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand EnableAllLayersCommand { get; }
     public RelayCommand EnableMinimalLayersCommand { get; }
     public RelayCommand ResetPresetCommand { get; }
+    public RelayCommand ToggleDetailedEditCommand { get; }
+    public RelayCommand SelectAllApplicationsScopeCommand { get; }
+    public RelayCommand SelectSpecificApplicationScopeCommand { get; }
 
     public string HostOsVersion => _hostOsInfo.FormatVersion(_localization.GetString("Value_Unknown"));
     public string CurrentLanguage => _localization.CurrentLanguage;
@@ -195,6 +199,60 @@ public sealed class MainViewModel : ObservableObject
     public string ThemeLabel => _localization.GetString(IsDarkTheme ? "Theme_Dark" : "Theme_Light");
     public bool HasVerificationChecks => VerificationChecks.Count > 0;
     public string DiagnosticsLog => _diagnosticsLog.FormatPlainText();
+
+    public TargetScope TargetScope
+    {
+        get => _targetScope;
+        set
+        {
+            if (SetProperty(ref _targetScope, value))
+            {
+                OnPropertyChanged(nameof(IsAllApplicationsScope));
+                OnPropertyChanged(nameof(IsSpecificApplicationScope));
+                OnPropertyChanged(nameof(ScopeHintText));
+                UpdateCliPreview();
+            }
+        }
+    }
+
+    public bool IsAllApplicationsScope => _targetScope == TargetScope.AllApplications;
+    public bool IsSpecificApplicationScope => _targetScope == TargetScope.SpecificApplication;
+
+    public string ScopeHintText => _localization.GetString(
+        IsAllApplicationsScope ? "Scope_AllHint" : "Scope_SpecificHint");
+
+    public bool IsDetailedEditOpen
+    {
+        get => _isDetailedEditOpen;
+        set
+        {
+            if (SetProperty(ref _isDetailedEditOpen, value))
+            {
+                OnPropertyChanged(nameof(DetailedEditButtonLabel));
+            }
+        }
+    }
+
+    public string DetailedEditButtonLabel => _localization.GetString(
+        IsDetailedEditOpen ? "Button_HideDetails" : "Button_DetailedEdit");
+
+    public string ActiveVersionSummary
+    {
+        get
+        {
+            var version = $"{MajorText.Trim()}.{MinorText.Trim()}.{BuildText.Trim()}.{RevisionText.Trim()}";
+            var parts = new List<string> { version };
+            if (!string.IsNullOrWhiteSpace(DisplayVersion))
+            {
+                parts.Add(DisplayVersion.Trim());
+            }
+            if (!string.IsNullOrWhiteSpace(ProductName))
+            {
+                parts.Add(ProductName.Trim());
+            }
+            return string.Join(" · ", parts);
+        }
+    }
 
     public bool IsBusy
     {
@@ -259,14 +317,20 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _selectedPreset, value) && value is not null && !_suppressPresetSync)
             {
+                if (string.Equals(value.Id, "custom", StringComparison.OrdinalIgnoreCase))
+                {
+                    IsDetailedEditOpen = true;
+                }
                 ApplyPresetToFields(value.Preset);
                 OnPropertyChanged(nameof(SelectedPresetDescription));
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
                 _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format("Log_PresetApplied", value.DisplayName));
             }
             else
             {
                 OnPropertyChanged(nameof(SelectedPresetDescription));
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -349,6 +413,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _majorText, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -361,6 +426,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _minorText, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -373,6 +439,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _buildText, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -385,6 +452,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _revisionText, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -409,6 +477,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _displayVersion, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -433,6 +502,7 @@ public sealed class MainViewModel : ObservableObject
         {
             if (SetProperty(ref _productName, value))
             {
+                OnPropertyChanged(nameof(ActiveVersionSummary));
                 UpdateCliPreview();
             }
         }
@@ -541,6 +611,7 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
+        TargetScope = TargetScope.SpecificApplication;
         TargetPath = filePath;
         if (string.IsNullOrWhiteSpace(WorkingDirectory))
         {
@@ -596,9 +667,10 @@ public sealed class MainViewModel : ObservableObject
             EditionId = EditionId.Trim(),
             ExtraSystemFiles = ExtraSystemFiles.Trim(),
             Flags = flags,
-            TargetPath = TargetPath.Trim(),
-            Arguments = Arguments,
-            WorkingDirectory = WorkingDirectory.Trim(),
+            TargetScope = TargetScope,
+            TargetPath = IsSpecificApplicationScope ? TargetPath.Trim() : string.Empty,
+            Arguments = IsSpecificApplicationScope ? Arguments : string.Empty,
+            WorkingDirectory = IsSpecificApplicationScope ? WorkingDirectory.Trim() : string.Empty,
             WaitForExit = WaitForExit
         };
     }
@@ -647,11 +719,13 @@ public sealed class MainViewModel : ObservableObject
         SpoofBranding = profile.Flags.HasFlag(SpoofLayerFlags.SpoofBranding);
         PropagateToChildren = profile.Flags.HasFlag(SpoofLayerFlags.PropagateToChildren);
 
+        TargetScope = profile.TargetScope;
         TargetPath = profile.TargetPath;
         Arguments = profile.Arguments;
         WorkingDirectory = profile.WorkingDirectory;
         WaitForExit = profile.WaitForExit;
 
+        OnPropertyChanged(nameof(ActiveVersionSummary));
         UpdateCliPreview();
     }
 
@@ -682,7 +756,8 @@ public sealed class MainViewModel : ObservableObject
     private async Task ExecuteLaunchAsync()
     {
         var profile = BuildCurrentProfile();
-        var validation = _validator.Validate(profile, requireTargetPath: true);
+        var requireTargetPath = profile.TargetScope == TargetScope.SpecificApplication;
+        var validation = _validator.Validate(profile, requireTargetPath);
         if (!validation.IsValid)
         {
             LogValidationErrors(validation);
@@ -695,9 +770,12 @@ public sealed class MainViewModel : ObservableObject
         IsBusy = true;
         StatusKind = "Working";
         StatusText = _localization.GetString("Status_Launching");
+        var targetLabel = requireTargetPath
+            ? profile.TargetPath
+            : _localization.GetString("Scope_AllApplications");
         _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format(
             "Log_LaunchStarted",
-            profile.TargetPath,
+            targetLabel,
             profile.Major,
             profile.Minor,
             profile.Build,
@@ -982,9 +1060,15 @@ public sealed class MainViewModel : ObservableObject
         if (SelectedPreset is not null)
         {
             ApplyPresetToFields(SelectedPreset.Preset);
+            OnPropertyChanged(nameof(ActiveVersionSummary));
             UpdateCliPreview();
             _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format("Log_PresetApplied", SelectedPreset.DisplayName));
         }
+    }
+
+    private void ExecuteToggleDetailedEdit()
+    {
+        IsDetailedEditOpen = !IsDetailedEditOpen;
     }
 
     private void ExecuteClearLog()
@@ -1019,6 +1103,8 @@ public sealed class MainViewModel : ObservableObject
         OnPropertyChanged(nameof(TargetArchLabel));
         OnPropertyChanged(nameof(HostOsVersion));
         OnPropertyChanged(nameof(ThemeLabel));
+        OnPropertyChanged(nameof(ScopeHintText));
+        OnPropertyChanged(nameof(DetailedEditButtonLabel));
 
         if (!IsBusy && StatusKind == "Ready")
         {

@@ -3,11 +3,16 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VersionSpoof.App.Controls"
         Title="{Binding Loc[App_Title]}"
-        Width="1200"
-        Height="830"
-        MinWidth="980"
-        MinHeight="680"
+        Width="860"
+        Height="640"
+        MinWidth="740"
+        MinHeight="520"
         WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        RenderOptions.BitmapScalingMode="HighQuality"
         Background="{DynamicResource BgCanvasBrush}"
         Foreground="{DynamicResource TextPrimaryBrush}"
         FontFamily="Segoe UI Variable Text, Segoe UI, sans-serif">
@@ -23,7 +28,7 @@
                 Background="{DynamicResource BgChromeBrush}"
                 BorderBrush="{DynamicResource BorderSubtleBrush}"
                 BorderThickness="0,0,0,1"
-                Padding="20,13">
+                Padding="20,12">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
@@ -32,15 +37,12 @@
                 </Grid.ColumnDefinitions>
 
                 <StackPanel Grid.Column="0" Orientation="Horizontal" VerticalAlignment="Center">
-                    <Border Width="38"
-                            Height="38"
-                            CornerRadius="10"
+                    <Border Width="36"
+                            Height="36"
+                            CornerRadius="9"
                             Background="{DynamicResource BrandBadgeBrush}"
                             Margin="0,0,12,0">
-                        <Border.Effect>
-                            <DropShadowEffect BlurRadius="12" ShadowDepth="0" Opacity="0.35" Color="#3B82F6" />
-                        </Border.Effect>
-                        <Viewbox Width="20" Height="20">
+                        <Viewbox Width="19" Height="19">
                             <Canvas Width="24" Height="24">
                                 <Path Data="M12 2L3 7L12 12L21 7L12 2Z"
                                       Stroke="#FFFFFF"
@@ -64,12 +66,12 @@
                     <StackPanel VerticalAlignment="Center">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                             <TextBlock Text="{Binding Loc[App_Title]}"
-                                       FontSize="17"
+                                       FontSize="16.5"
                                        FontWeight="Bold"
                                        Foreground="{DynamicResource TextPrimaryBrush}" />
                             <Border Margin="10,0,0,0"
-                                    Padding="9,2.5"
-                                    CornerRadius="10"
+                                    Padding="8,2"
+                                    CornerRadius="9"
                                     Background="{DynamicResource AccentSoftBgBrush}"
                                     BorderBrush="{DynamicResource AccentSoftBorderBrush}"
                                     BorderThickness="1"
@@ -95,34 +97,6 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
-                    <ComboBox Width="138"
-                              Margin="0,0,6,0"
-                              Style="{StaticResource ModernComboBoxStyle}"
-                              ItemsSource="{Binding SavedProfiles}"
-                              SelectedItem="{Binding SelectedSavedProfile}"
-                              DisplayMemberPath="Name" />
-                    <TextBox Width="124"
-                             Margin="0,0,6,0"
-                             Style="{StaticResource ModernTextBoxStyle}"
-                             controls:WatermarkHelper.Placeholder="{Binding Loc[Header_ProfilePlaceholder]}"
-                             Text="{Binding ProfileNameInput, UpdateSourceTrigger=PropertyChanged}" />
-                    <Button Margin="0,0,5,0"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Content="{Binding Loc[Header_SaveProfile]}"
-                            Command="{Binding SaveProfileCommand}" />
-                    <Button Margin="0,0,5,0"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Content="{Binding Loc[Header_ImportProfile]}"
-                            Command="{Binding ImportProfileCommand}" />
-                    <Button Margin="0,0,5,0"
-                            Style="{StaticResource SecondaryButtonStyle}"
-                            Content="{Binding Loc[Header_ExportProfile]}"
-                            Command="{Binding ExportProfileCommand}" />
-                    <Button Margin="0,0,12,0"
-                            Style="{StaticResource DangerButtonStyle}"
-                            Content="{Binding Loc[Header_DeleteProfile]}"
-                            Command="{Binding DeleteProfileCommand}" />
-
                     <Button Margin="0,0,10,0"
                             Style="{StaticResource SecondaryButtonStyle}"
                             Command="{Binding ToggleThemeCommand}"
@@ -181,40 +155,64 @@
         <ScrollViewer Grid.Row="1"
                       VerticalScrollBarVisibility="Auto"
                       HorizontalScrollBarVisibility="Disabled"
-                      Padding="20,16">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="1.1*" />
-                    <ColumnDefinition Width="16" />
-                    <ColumnDefinition Width="0.9*" />
-                </Grid.ColumnDefinitions>
+                      Padding="22,18">
+            <StackPanel MaxWidth="920">
+                <Border x:Name="TargetDropCard"
+                        Style="{StaticResource CardBorderStyle}"
+                        AllowDrop="True"
+                        PreviewDragOver="OnTargetCardDragOver"
+                        DragLeave="OnTargetCardDragLeave"
+                        Drop="OnTargetCardDrop"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <Grid>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Grid.Column="0" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Loc[Section_Target]}"
+                                           Style="{StaticResource SectionTitleStyle}" />
+                                <TextBlock Text="{Binding ScopeHintText}"
+                                           Style="{StaticResource MutedHintStyle}"
+                                           Margin="0,2,12,0" />
+                            </StackPanel>
 
-                <StackPanel Grid.Column="0">
-                    <Border x:Name="TargetDropCard"
-                            Style="{StaticResource CardBorderStyle}"
-                            AllowDrop="True"
-                            PreviewDragOver="OnTargetCardDragOver"
-                            DragLeave="OnTargetCardDragLeave"
-                            Drop="OnTargetCardDrop"
-                            Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12">
+                            <Border Grid.Column="1"
+                                    Background="{DynamicResource BgSegmentBarBrush}"
+                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                    BorderThickness="1"
+                                    CornerRadius="8.5"
+                                    Padding="3"
+                                    VerticalAlignment="Center">
+                                <StackPanel Orientation="Horizontal">
+                                    <Button Content="{Binding Loc[Scope_AllApplications]}"
+                                            Style="{StaticResource ScopeSegmentButtonStyle}"
+                                            Tag="{Binding IsAllApplicationsScope}"
+                                            Command="{Binding SelectAllApplicationsScopeCommand}" />
+                                    <Button Content="{Binding Loc[Scope_SpecificApplication]}"
+                                            Style="{StaticResource ScopeSegmentButtonStyle}"
+                                            Tag="{Binding IsSpecificApplicationScope}"
+                                            Command="{Binding SelectSpecificApplicationScopeCommand}" />
+                                </StackPanel>
+                            </Border>
+                        </Grid>
+
+                        <StackPanel Visibility="{Binding IsSpecificApplicationScope, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,14,0,0">
+                            <Grid Margin="0,0,0,5">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0">
-                                    <TextBlock Text="{Binding Loc[Section_Target]}"
-                                               Style="{StaticResource SectionTitleStyle}" />
-                                    <TextBlock Text="{Binding Loc[Section_TargetHint]}"
-                                               Style="{StaticResource MutedHintStyle}"
-                                               Margin="0,2,0,0" />
-                                </StackPanel>
-
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Loc[Field_TargetPath]}"
+                                           Style="{StaticResource FieldLabelStyle}"
+                                           Margin="0"
+                                           VerticalAlignment="Center" />
                                 <Border Grid.Column="1"
-                                        VerticalAlignment="Center"
-                                        CornerRadius="10"
-                                        Padding="10,4"
+                                        CornerRadius="8"
+                                        Padding="8,2.5"
                                         BorderThickness="1">
                                     <Border.Style>
                                         <Style TargetType="Border">
@@ -233,7 +231,7 @@
                                         </Style>
                                     </Border.Style>
                                     <TextBlock Text="{Binding TargetArchLabel}"
-                                               FontSize="11.5"
+                                               FontSize="11"
                                                FontWeight="SemiBold"
                                                FontFamily="Cascadia Mono, Consolas">
                                         <TextBlock.Style>
@@ -253,7 +251,6 @@
                                 </Border>
                             </Grid>
 
-                            <TextBlock Text="{Binding Loc[Field_TargetPath]}" Style="{StaticResource FieldLabelStyle}" />
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
@@ -304,33 +301,98 @@
                                 </StackPanel>
                             </Grid>
                         </StackPanel>
-                    </Border>
+                    </StackPanel>
+                </Border>
 
-                    <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12">
+                <Border Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
+                    <StackPanel>
+                        <Grid Margin="0,0,0,10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="*" />
+                                <ColumnDefinition Width="Auto" />
+                            </Grid.ColumnDefinitions>
+                            <TextBlock Grid.Column="0"
+                                       Text="{Binding Loc[Section_OsIdentity]}"
+                                       Style="{StaticResource SectionTitleStyle}"
+                                       VerticalAlignment="Center" />
+                            <Button Grid.Column="1"
+                                    Style="{StaticResource SecondaryButtonStyle}"
+                                    Padding="11,5.5"
+                                    Command="{Binding ToggleDetailedEditCommand}">
+                                <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                                    <TextBlock Text="{Binding DetailedEditButtonLabel}" FontSize="11.5" Margin="0,0,6,0" />
+                                    <Path Width="9" Height="6" Stretch="Uniform"
+                                          Stroke="{DynamicResource TextSecondaryBrush}"
+                                          StrokeThickness="1.7"
+                                          StrokeStartLineCap="Round"
+                                          StrokeEndLineCap="Round"
+                                          VerticalAlignment="Center">
+                                        <Path.Style>
+                                            <Style TargetType="Path">
+                                                <Setter Property="Data" Value="M 0 1 L 4.5 5.5 L 9 1" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsDetailedEditOpen}" Value="True">
+                                                        <Setter Property="Data" Value="M 0 5.5 L 4.5 1 L 9 5.5" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Path.Style>
+                                    </Path>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
+
+                        <TextBlock Text="{Binding Loc[Field_Preset]}" Style="{StaticResource FieldLabelStyle}" />
+                        <ComboBox Style="{StaticResource ModernComboBoxStyle}"
+                                  ItemsSource="{Binding Presets}"
+                                  SelectedItem="{Binding SelectedPreset}"
+                                  DisplayMemberPath="DisplayName" />
+
+                        <Border Margin="0,10,0,0"
+                                Padding="11,7"
+                                CornerRadius="8"
+                                Background="{DynamicResource BgInputBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1">
+                            <Grid>
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
                                 <TextBlock Grid.Column="0"
-                                           Text="{Binding Loc[Section_OsIdentity]}"
+                                           Text="{Binding ActiveVersionSummary}"
+                                           FontFamily="Cascadia Mono, Consolas"
+                                           FontSize="11.8"
+                                           FontWeight="Medium"
+                                           Foreground="{DynamicResource AccentSoftTextBrush}"
+                                           VerticalAlignment="Center" />
+                                <TextBlock Grid.Column="1"
+                                           Text="{Binding SelectedPresetDescription}"
+                                           Style="{StaticResource MutedHintStyle}"
+                                           VerticalAlignment="Center"
+                                           Margin="12,0,0,0" />
+                            </Grid>
+                        </Border>
+
+                        <StackPanel Visibility="{Binding IsDetailedEditOpen, Converter={StaticResource BoolToVis}}"
+                                    Margin="0,16,0,0">
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+
+                            <Grid Margin="0,0,0,10">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Loc[Button_DetailedEdit]}"
                                            Style="{StaticResource SectionTitleStyle}"
+                                           FontSize="12.5"
                                            VerticalAlignment="Center" />
                                 <Button Grid.Column="1"
                                         Style="{StaticResource SmallPillButtonStyle}"
                                         Content="{Binding Loc[Button_ResetPreset]}"
                                         Command="{Binding ResetPresetCommand}" />
                             </Grid>
-
-                            <TextBlock Text="{Binding Loc[Field_Preset]}" Style="{StaticResource FieldLabelStyle}" />
-                            <ComboBox Style="{StaticResource ModernComboBoxStyle}"
-                                      ItemsSource="{Binding Presets}"
-                                      SelectedItem="{Binding SelectedPreset}"
-                                      DisplayMemberPath="DisplayName" />
-                            <TextBlock Text="{Binding SelectedPresetDescription}"
-                                       Style="{StaticResource MutedHintStyle}"
-                                       Margin="0,5,0,12" />
 
                             <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
@@ -406,7 +468,7 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Grid>
+                            <Grid Margin="0,0,0,14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="1.3*" />
                                     <ColumnDefinition Width="10" />
@@ -425,54 +487,10 @@
                                              Text="{Binding EditionId, UpdateSourceTrigger=PropertyChanged}" />
                                 </StackPanel>
                             </Grid>
-                        </StackPanel>
-                    </Border>
 
-                    <Border Style="{StaticResource CardBorderStyle}">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,8">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <TextBlock Grid.Column="0"
-                                           Text="{Binding Loc[Section_CliPreview]}"
-                                           Style="{StaticResource SectionTitleStyle}"
-                                           VerticalAlignment="Center" />
-                                <Button Grid.Column="1"
-                                        Style="{StaticResource SmallPillButtonStyle}"
-                                        Content="{Binding Loc[Button_CopyCli]}"
-                                        Command="{Binding CopyCliCommand}" />
-                            </Grid>
-                            <Border Background="{DynamicResource BgConsoleBrush}"
-                                    BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                    BorderThickness="1"
-                                    CornerRadius="8"
-                                    Padding="11,9">
-                                <TextBox Background="Transparent"
-                                         Foreground="{DynamicResource AccentSoftTextBrush}"
-                                         BorderThickness="0"
-                                         IsReadOnly="True"
-                                         TextWrapping="Wrap"
-                                         FontFamily="Cascadia Mono, Consolas, Courier New"
-                                         FontSize="11.5"
-                                         Text="{Binding CliPreview, Mode=OneWay}" />
-                            </Border>
-                        </StackPanel>
-                    </Border>
-                </StackPanel>
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
 
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-
-                    <Border Grid.Row="0" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
-                        <StackPanel>
-                            <Grid Margin="0,0,0,12">
+                            <Grid Margin="0,0,0,10">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
                                     <ColumnDefinition Width="Auto" />
@@ -480,6 +498,7 @@
                                 <TextBlock Grid.Column="0"
                                            Text="{Binding Loc[Section_SpoofLayers]}"
                                            Style="{StaticResource SectionTitleStyle}"
+                                           FontSize="12.5"
                                            VerticalAlignment="Center" />
                                 <StackPanel Grid.Column="1" Orientation="Horizontal">
                                     <Button Margin="0,0,5,0"
@@ -492,311 +511,372 @@
                                 </StackPanel>
                             </Grid>
 
-                            <Grid Margin="0,0,0,10">
+                            <Grid Margin="0,0,0,14">
                                 <Grid.ColumnDefinitions>
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofPeb]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofPebDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofPeb}" />
-                            </Grid>
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="18" />
                                     <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
                                 </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFiles]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFilesDesc]}" Style="{StaticResource MutedHintStyle}" />
+
+                                <StackPanel Grid.Column="0">
+                                    <Grid Margin="0,0,0,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofPeb]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofPebDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofPeb}" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFiles]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofSystemFilesDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofSystemFiles}" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofRegistry]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofRegistryDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofRegistry}" />
+                                    </Grid>
                                 </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofSystemFiles}" />
+
+                                <StackPanel Grid.Column="2">
+                                    <Grid Margin="0,0,0,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofBranding]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_SpoofBrandingDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofBranding}" />
+                                    </Grid>
+
+                                    <Grid Margin="0,0,0,9">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_PropagateToChildren]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_PropagateToChildrenDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding PropagateToChildren}" />
+                                    </Grid>
+
+                                    <Grid>
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" />
+                                        </Grid.ColumnDefinitions>
+                                        <StackPanel Grid.Column="0" Margin="0,0,10,0">
+                                            <TextBlock Text="{Binding Loc[Toggle_WaitForExit]}" FontSize="12" FontWeight="Medium" />
+                                            <TextBlock Text="{Binding Loc[Toggle_WaitForExitDesc]}" Style="{StaticResource MutedHintStyle}" />
+                                        </StackPanel>
+                                        <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding WaitForExit}" />
+                                    </Grid>
+                                </StackPanel>
                             </Grid>
 
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofRegistry]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofRegistryDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofRegistry}" />
-                            </Grid>
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofBranding]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_SpoofBrandingDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding SpoofBranding}" />
-                            </Grid>
-
-                            <Grid Margin="0,0,0,10">
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_PropagateToChildren]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_PropagateToChildrenDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding PropagateToChildren}" />
-                            </Grid>
-
-                            <Grid>
-                                <Grid.ColumnDefinitions>
-                                    <ColumnDefinition Width="*" />
-                                    <ColumnDefinition Width="Auto" />
-                                </Grid.ColumnDefinitions>
-                                <StackPanel Grid.Column="0" Margin="0,0,12,0">
-                                    <TextBlock Text="{Binding Loc[Toggle_WaitForExit]}" FontSize="12.5" FontWeight="Medium" />
-                                    <TextBlock Text="{Binding Loc[Toggle_WaitForExitDesc]}" Style="{StaticResource MutedHintStyle}" />
-                                </StackPanel>
-                                <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding WaitForExit}" />
-                            </Grid>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Grid.Row="1" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
-                        <StackPanel>
-                            <TextBlock Text="{Binding Loc[Section_Advanced]}"
-                                       Style="{StaticResource SectionTitleStyle}"
-                                       Margin="0,0,0,10" />
                             <TextBlock Text="{Binding Loc[Field_ExtraSystemFiles]}" Style="{StaticResource FieldLabelStyle}" />
                             <TextBox Style="{StaticResource ModernTextBoxStyle}"
                                      controls:WatermarkHelper.Placeholder="{Binding Loc[Field_ExtraSystemFilesPlaceholder]}"
-                                     Text="{Binding ExtraSystemFiles, UpdateSourceTrigger=PropertyChanged}" />
-                        </StackPanel>
-                    </Border>
+                                     Text="{Binding ExtraSystemFiles, UpdateSourceTrigger=PropertyChanged}"
+                                     Margin="0,0,0,14" />
 
-                    <Border Grid.Row="2" Style="{StaticResource CardBorderStyle}" Margin="0,0,0,14">
-                        <StackPanel>
-                            <TextBlock Text="{Binding Loc[Section_VerifyResults]}"
+                            <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,0,0,14" />
+
+                            <TextBlock Text="{Binding Loc[Section_Profiles]}"
                                        Style="{StaticResource SectionTitleStyle}"
+                                       FontSize="12.5"
                                        Margin="0,0,0,8" />
+                            <Grid Margin="0,0,0,14">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="8" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <ComboBox Grid.Column="0"
+                                          Style="{StaticResource ModernComboBoxStyle}"
+                                          ItemsSource="{Binding SavedProfiles}"
+                                          SelectedItem="{Binding SelectedSavedProfile}"
+                                          DisplayMemberPath="Name" />
+                                <TextBox Grid.Column="2"
+                                         Style="{StaticResource ModernTextBoxStyle}"
+                                         controls:WatermarkHelper.Placeholder="{Binding Loc[Header_ProfilePlaceholder]}"
+                                         Text="{Binding ProfileNameInput, UpdateSourceTrigger=PropertyChanged}" />
+                                <StackPanel Grid.Column="4" Orientation="Horizontal">
+                                    <Button Margin="0,0,5,0"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Content="{Binding Loc[Header_SaveProfile]}"
+                                            Command="{Binding SaveProfileCommand}" />
+                                    <Button Margin="0,0,5,0"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Content="{Binding Loc[Header_ImportProfile]}"
+                                            Command="{Binding ImportProfileCommand}" />
+                                    <Button Margin="0,0,5,0"
+                                            Style="{StaticResource SecondaryButtonStyle}"
+                                            Content="{Binding Loc[Header_ExportProfile]}"
+                                            Command="{Binding ExportProfileCommand}" />
+                                    <Button Style="{StaticResource DangerButtonStyle}"
+                                            Content="{Binding Loc[Header_DeleteProfile]}"
+                                            Command="{Binding DeleteProfileCommand}" />
+                                </StackPanel>
+                            </Grid>
 
-                            <TextBlock Text="{Binding Loc[Verify_EmptyHint]}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedHintStyle}">
-                                        <Setter Property="Visibility" Value="Visible" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasVerificationChecks}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-
-                            <ItemsControl ItemsSource="{Binding VerificationChecks}"
-                                          Visibility="{Binding HasVerificationChecks, Converter={StaticResource BoolToVis}}">
-                                <ItemsControl.ItemTemplate>
-                                    <DataTemplate>
-                                        <Border Background="{DynamicResource BgInputBrush}"
-                                                BorderBrush="{DynamicResource BorderSubtleBrush}"
-                                                BorderThickness="1"
-                                                CornerRadius="7"
-                                                Padding="9,6"
-                                                Margin="0,0,0,5">
-                                            <Grid>
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                </Grid.ColumnDefinitions>
-
-                                                <Border Grid.Column="0"
-                                                        CornerRadius="5"
-                                                        Padding="6,2"
-                                                        Margin="0,0,8,0"
-                                                        VerticalAlignment="Center">
-                                                    <Border.Style>
-                                                        <Style TargetType="Border">
-                                                            <Setter Property="Background" Value="{DynamicResource BgPillBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Pass">
-                                                                    <Setter Property="Background" Value="{DynamicResource SuccessSoftBgBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Fail">
-                                                                    <Setter Property="Background" Value="{DynamicResource DangerSoftBgBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Skip">
-                                                                    <Setter Property="Background" Value="{DynamicResource WarningSoftBgBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Border.Style>
-                                                    <TextBlock Text="{Binding StatusBadge}"
-                                                               FontSize="10"
-                                                               FontWeight="Bold"
-                                                               FontFamily="Cascadia Mono, Consolas">
-                                                        <TextBlock.Style>
-                                                            <Style TargetType="TextBlock">
-                                                                <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
-                                                                <Style.Triggers>
-                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Pass">
-                                                                        <Setter Property="Foreground" Value="{DynamicResource SuccessSoftTextBrush}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Fail">
-                                                                        <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
-                                                                    </DataTrigger>
-                                                                    <DataTrigger Binding="{Binding StatusKind}" Value="Skip">
-                                                                        <Setter Property="Foreground" Value="{DynamicResource WarningSoftTextBrush}" />
-                                                                    </DataTrigger>
-                                                                </Style.Triggers>
-                                                            </Style>
-                                                        </TextBlock.Style>
-                                                    </TextBlock>
-                                                </Border>
-
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding LayerName}"
-                                                           FontSize="11.5"
-                                                           FontWeight="Medium"
-                                                           Foreground="{DynamicResource TextPrimaryBrush}"
-                                                           VerticalAlignment="Center"
-                                                           TextTrimming="CharacterEllipsis" />
-
-                                                <TextBlock Grid.Column="2"
-                                                           Text="{Binding ActualValue}"
-                                                           FontSize="11"
-                                                           FontFamily="Cascadia Mono, Consolas"
-                                                           Foreground="{DynamicResource TextSecondaryBrush}"
-                                                           Margin="8,0,0,0"
-                                                           VerticalAlignment="Center" />
-                                            </Grid>
-                                        </Border>
-                                    </DataTemplate>
-                                </ItemsControl.ItemTemplate>
-                            </ItemsControl>
-                        </StackPanel>
-                    </Border>
-
-                    <Border Grid.Row="3" Style="{StaticResource CardBorderStyle}" MinHeight="165">
-                        <Grid>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="*" />
-                            </Grid.RowDefinitions>
-
-                            <TextBlock Grid.Row="0"
-                                       Text="{Binding Loc[Section_Diagnostics]}"
-                                       Style="{StaticResource SectionTitleStyle}"
-                                       Margin="0,0,0,10" />
-
-                            <Border Grid.Row="1"
-                                    Background="{DynamicResource BgConsoleBrush}"
+                            <Grid Margin="0,0,0,6">
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*" />
+                                    <ColumnDefinition Width="Auto" />
+                                </Grid.ColumnDefinitions>
+                                <TextBlock Grid.Column="0"
+                                           Text="{Binding Loc[Section_CliPreview]}"
+                                           Style="{StaticResource SectionTitleStyle}"
+                                           FontSize="12.5"
+                                           VerticalAlignment="Center" />
+                                <Button Grid.Column="1"
+                                        Style="{StaticResource SmallPillButtonStyle}"
+                                        Content="{Binding Loc[Button_CopyCli]}"
+                                        Command="{Binding CopyCliCommand}" />
+                            </Grid>
+                            <Border Background="{DynamicResource BgConsoleBrush}"
                                     BorderBrush="{DynamicResource BorderSubtleBrush}"
                                     BorderThickness="1"
                                     CornerRadius="8"
-                                    Padding="8">
-                                <ListBox x:Name="DiagnosticsListBox"
-                                         ItemsSource="{Binding LogEntries}"
-                                         Background="Transparent"
+                                    Padding="10,8">
+                                <TextBox Background="Transparent"
+                                         Foreground="{DynamicResource AccentSoftTextBrush}"
                                          BorderThickness="0"
-                                         ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                                         ScrollViewer.VerticalScrollBarVisibility="Auto">
-                                    <ListBox.ItemContainerStyle>
-                                        <Style TargetType="ListBoxItem">
-                                            <Setter Property="Padding" Value="2,2" />
-                                            <Setter Property="HorizontalContentAlignment" Value="Stretch" />
-                                            <Setter Property="Background" Value="Transparent" />
-                                            <Setter Property="Template">
-                                                <Setter.Value>
-                                                    <ControlTemplate TargetType="ListBoxItem">
-                                                        <ContentPresenter />
-                                                    </ControlTemplate>
-                                                </Setter.Value>
-                                            </Setter>
-                                        </Style>
-                                    </ListBox.ItemContainerStyle>
-                                    <ListBox.ItemTemplate>
-                                        <DataTemplate>
-                                            <Grid Margin="0,1.5">
-                                                <Grid.ColumnDefinitions>
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="Auto" />
-                                                    <ColumnDefinition Width="*" />
-                                                </Grid.ColumnDefinitions>
-                                                <Ellipse Grid.Column="0" Width="6" Height="6" Margin="0,5,7,0" VerticalAlignment="Top">
-                                                    <Ellipse.Style>
-                                                        <Style TargetType="Ellipse">
-                                                            <Setter Property="Fill" Value="{DynamicResource AccentCyanBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Success">
-                                                                    <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="CheckPass">
-                                                                    <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Warning">
-                                                                    <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="CheckSkip">
-                                                                    <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Error">
-                                                                    <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="CheckFail">
-                                                                    <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </Ellipse.Style>
-                                                </Ellipse>
-                                                <TextBlock Grid.Column="1"
-                                                           Text="{Binding TimestampText}"
-                                                           FontFamily="Cascadia Mono, Consolas"
-                                                           FontSize="11"
-                                                           Foreground="{DynamicResource TextMutedBrush}"
-                                                           Margin="0,0,7,0" />
-                                                <TextBlock Grid.Column="2"
-                                                           Text="{Binding Message}"
-                                                           FontFamily="Cascadia Mono, Consolas"
-                                                           FontSize="11.2"
-                                                           TextWrapping="Wrap">
+                                         IsReadOnly="True"
+                                         TextWrapping="Wrap"
+                                         FontFamily="Cascadia Mono, Consolas, Courier New"
+                                         FontSize="11.5"
+                                         Text="{Binding CliPreview, Mode=OneWay}" />
+                            </Border>
+                        </StackPanel>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}"
+                        Visibility="{Binding HasVerificationChecks, Converter={StaticResource BoolToVis}}"
+                        Margin="0,0,0,14">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Loc[Section_VerifyResults]}"
+                                   Style="{StaticResource SectionTitleStyle}"
+                                   Margin="0,0,0,10" />
+
+                        <ItemsControl ItemsSource="{Binding VerificationChecks}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <Border Background="{DynamicResource BgInputBrush}"
+                                            BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                            BorderThickness="1"
+                                            CornerRadius="7"
+                                            Padding="9,6"
+                                            Margin="0,0,0,5">
+                                        <Grid>
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                                <ColumnDefinition Width="Auto" />
+                                            </Grid.ColumnDefinitions>
+
+                                            <Border Grid.Column="0"
+                                                    CornerRadius="5"
+                                                    Padding="6,2"
+                                                    Margin="0,0,8,0"
+                                                    VerticalAlignment="Center">
+                                                <Border.Style>
+                                                    <Style TargetType="Border">
+                                                        <Setter Property="Background" Value="{DynamicResource BgPillBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Pass">
+                                                                <Setter Property="Background" Value="{DynamicResource SuccessSoftBgBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Fail">
+                                                                <Setter Property="Background" Value="{DynamicResource DangerSoftBgBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding StatusKind}" Value="Skip">
+                                                                <Setter Property="Background" Value="{DynamicResource WarningSoftBgBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Border.Style>
+                                                <TextBlock Text="{Binding StatusBadge}"
+                                                           FontSize="10"
+                                                           FontWeight="Bold"
+                                                           FontFamily="Cascadia Mono, Consolas">
                                                     <TextBlock.Style>
                                                         <Style TargetType="TextBlock">
                                                             <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
                                                             <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Success">
+                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Pass">
                                                                     <Setter Property="Foreground" Value="{DynamicResource SuccessSoftTextBrush}" />
                                                                 </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="CheckPass">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessSoftTextBrush}" />
+                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Fail">
+                                                                    <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
                                                                 </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Warning">
+                                                                <DataTrigger Binding="{Binding StatusKind}" Value="Skip">
                                                                     <Setter Property="Foreground" Value="{DynamicResource WarningSoftTextBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="Error">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
-                                                                </DataTrigger>
-                                                                <DataTrigger Binding="{Binding SeverityKey}" Value="CheckFail">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
                                                                 </DataTrigger>
                                                             </Style.Triggers>
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
-                                            </Grid>
-                                        </DataTemplate>
-                                    </ListBox.ItemTemplate>
-                                </ListBox>
-                            </Border>
-                        </Grid>
-                    </Border>
-                </Grid>
-            </Grid>
+                                            </Border>
+
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding LayerName}"
+                                                       FontSize="12"
+                                                       FontWeight="Medium"
+                                                       Foreground="{DynamicResource TextPrimaryBrush}"
+                                                       VerticalAlignment="Center"
+                                                       TextTrimming="CharacterEllipsis" />
+
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding ActualValue}"
+                                                       FontSize="11.5"
+                                                       FontFamily="Cascadia Mono, Consolas"
+                                                       Foreground="{DynamicResource TextSecondaryBrush}"
+                                                       Margin="10,0,0,0"
+                                                       VerticalAlignment="Center" />
+                                        </Grid>
+                                    </Border>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </Border>
+
+                <Border Style="{StaticResource CardBorderStyle}">
+                    <StackPanel>
+                        <TextBlock Text="{Binding Loc[Section_Diagnostics]}"
+                                   Style="{StaticResource SectionTitleStyle}"
+                                   Margin="0,0,0,8" />
+
+                        <Border Background="{DynamicResource BgConsoleBrush}"
+                                BorderBrush="{DynamicResource BorderSubtleBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Padding="8"
+                                MinHeight="110"
+                                MaxHeight="170">
+                            <ListBox x:Name="DiagnosticsListBox"
+                                     ItemsSource="{Binding LogEntries}"
+                                     Background="Transparent"
+                                     BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                                     ScrollViewer.VerticalScrollBarVisibility="Auto">
+                                <ListBox.ItemContainerStyle>
+                                    <Style TargetType="ListBoxItem">
+                                        <Setter Property="Padding" Value="2,2" />
+                                        <Setter Property="HorizontalContentAlignment" Value="Stretch" />
+                                        <Setter Property="Background" Value="Transparent" />
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListBoxItem">
+                                                    <ContentPresenter />
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListBox.ItemContainerStyle>
+                                <ListBox.ItemTemplate>
+                                    <DataTemplate>
+                                        <Grid Margin="0,1.5">
+                                            <Grid.ColumnDefinitions>
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="Auto" />
+                                                <ColumnDefinition Width="*" />
+                                            </Grid.ColumnDefinitions>
+                                            <Ellipse Grid.Column="0" Width="6" Height="6" Margin="0,5,7,0" VerticalAlignment="Top">
+                                                <Ellipse.Style>
+                                                    <Style TargetType="Ellipse">
+                                                        <Setter Property="Fill" Value="{DynamicResource AccentCyanBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Success">
+                                                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="CheckPass">
+                                                                <Setter Property="Fill" Value="{DynamicResource SuccessBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Warning">
+                                                                <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="CheckSkip">
+                                                                <Setter Property="Fill" Value="{DynamicResource WarningBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Error">
+                                                                <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="CheckFail">
+                                                                <Setter Property="Fill" Value="{DynamicResource DangerBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </Ellipse.Style>
+                                            </Ellipse>
+                                            <TextBlock Grid.Column="1"
+                                                       Text="{Binding TimestampText}"
+                                                       FontFamily="Cascadia Mono, Consolas"
+                                                       FontSize="11.5"
+                                                       Foreground="{DynamicResource TextMutedBrush}"
+                                                       Margin="0,0,8,0" />
+                                            <TextBlock Grid.Column="2"
+                                                       Text="{Binding Message}"
+                                                       FontFamily="Cascadia Mono, Consolas"
+                                                       FontSize="11.5"
+                                                       TextWrapping="Wrap">
+                                                <TextBlock.Style>
+                                                    <Style TargetType="TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextSecondaryBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Success">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SuccessSoftTextBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="CheckPass">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SuccessSoftTextBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Warning">
+                                                                <Setter Property="Foreground" Value="{DynamicResource WarningSoftTextBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="Error">
+                                                                <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding SeverityKey}" Value="CheckFail">
+                                                                <Setter Property="Foreground" Value="{DynamicResource DangerSoftTextBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBlock.Style>
+                                            </TextBlock>
+                                        </Grid>
+                                    </DataTemplate>
+                                </ListBox.ItemTemplate>
+                            </ListBox>
+                        </Border>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
         </ScrollViewer>
 
         <Border Grid.Row="2"
@@ -858,7 +938,7 @@
                             <TextBlock Text="{Binding Loc[Button_Verify]}" />
                         </StackPanel>
                     </Button>
-                    <Button MinWidth="132"
+                    <Button MinWidth="128"
                             Style="{StaticResource PrimaryButtonStyle}"
                             Command="{Binding LaunchCommand}">
                         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">

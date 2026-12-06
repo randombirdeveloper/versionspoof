@@ -18,6 +18,7 @@ public sealed class SpoofProfile
     public string EditionId { get; set; } = "Professional";
     public string ExtraSystemFiles { get; set; } = string.Empty;
     public SpoofLayerFlags Flags { get; set; } = SpoofLayerFlags.All;
+    public TargetScope TargetScope { get; set; } = TargetScope.AllApplications;
     public string TargetPath { get; set; } = string.Empty;
     public string Arguments { get; set; } = string.Empty;
     public string WorkingDirectory { get; set; } = string.Empty;
@@ -41,6 +42,7 @@ public sealed class SpoofProfile
         EditionId = EditionId,
         ExtraSystemFiles = ExtraSystemFiles,
         Flags = Flags,
+        TargetScope = TargetScope,
         TargetPath = TargetPath,
         Arguments = Arguments,
         WorkingDirectory = WorkingDirectory,
