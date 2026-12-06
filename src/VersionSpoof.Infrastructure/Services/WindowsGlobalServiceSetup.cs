@@ -118,21 +118,63 @@ public sealed class WindowsGlobalServiceSetup : IGlobalServiceSetup
         }
         if (service.Status == ServiceControllerStatus.Stopped)
         {
+            SyncServiceEnvironment();
             service.Start();
         }
         await WaitForAsync(service, ServiceControllerStatus.Running, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void SyncServiceEnvironment()
+    {
+        using var registration = Registry.LocalMachine.OpenSubKey(@"SYSTEM\CurrentControlSet\Services\VersionSpoof", writable: true);
+        if (registration is null)
+        {
+            return;
+        }
+
+        var dotNetRoot = ServiceDotNetEnvironment.ResolveDotNetRoot();
+        var existing = registration.GetValue("Environment") as string[];
+        var updated = ServiceDotNetEnvironment.BuildServiceEnvironment(existing, dotNetRoot);
+
+        if (updated.Length == 0)
+        {
+            if (existing is not null)
+            {
+                registration.DeleteValue("Environment", throwOnMissingValue: false);
+            }
+            return;
+        }
+
+        if (existing is not null && existing.AsSpan().SequenceEqual(updated))
+        {
+            return;
+        }
+
+        registration.SetValue("Environment", updated, RegistryValueKind.MultiString);
     }
 
     private static async Task WaitForAsync(ServiceController service, ServiceControllerStatus desired, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        var observedStartPending = false;
         while (true)
         {
             service.Refresh();
             if (service.Status == desired)
             {
                 return;
+            }
+            if (desired == ServiceControllerStatus.Running)
+            {
+                if (service.Status == ServiceControllerStatus.StartPending)
+                {
+                    observedStartPending = true;
+                }
+                else if (observedStartPending && service.Status == ServiceControllerStatus.Stopped)
+                {
+                    throw new Win32Exception(1067);
+                }
             }
             await Task.Delay(200, timeout.Token).ConfigureAwait(false);
         }

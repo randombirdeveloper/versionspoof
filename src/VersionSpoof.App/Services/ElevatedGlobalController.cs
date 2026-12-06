@@ -89,7 +89,7 @@ public sealed class ElevatedGlobalController : IGlobalSpoofController
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or TimeoutException or InvalidOperationException or OperationCanceledException or JsonException)
             {
-                response = new(new(false, []), exception is Win32Exception native ? native.NativeErrorCode : 1067);
+                response = new(new(false, []), ExtractErrorCode(exception));
             }
             await writer.WriteLineAsync(JsonSerializer.Serialize(response).AsMemory(), deadline.Token).ConfigureAwait(false);
             return response.Error;
@@ -99,6 +99,14 @@ public sealed class ElevatedGlobalController : IGlobalSpoofController
             return 1067;
         }
     }
+
+    public static int ExtractErrorCode(Exception exception) =>
+        exception switch
+        {
+            Win32Exception native => native.NativeErrorCode,
+            { InnerException: Win32Exception innerNative } => innerNative.NativeErrorCode,
+            _ => 1067
+        };
 
     private static InstallingGlobalSpoofController CreateController() => new(new GlobalSpoofClient(), new WindowsGlobalServiceSetup());
 }
