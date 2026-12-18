@@ -446,7 +446,7 @@ public:
             existing.leaseMilliseconds = resolvedLeaseMs;
         }
         const DWORD existingResult = ExecuteRemoteControl(hProcess, dllPath, existing);
-        if (existingResult != ERROR_MOD_NOT_FOUND && existingResult != ERROR_PARTIAL_COPY)
+        if (existingResult != ERROR_MOD_NOT_FOUND && existingResult != ERROR_PARTIAL_COPY && existingResult != ERROR_BAD_LENGTH)
         {
             if (outWin32Error)
                 *outWin32Error = existingResult;

@@ -411,5 +411,46 @@ public sealed class GlobalModeTests
         Assert.Equal(GlobalProtocolConstants.BrokerModeSkip, response.AppliedMode);
     }
 
+    [Fact]
+    public void ExistingShellLauncherRemainsLauncherOnlyOnLeaseRenewal()
+    {
+        using var engine = CreateEngine();
+        var winDir = Environment.GetFolderPath(Environment.SpecialFolder.Windows);
+        var policy = new GlobalSpoofPolicy(new SpoofProfile(), 1, false, []);
+        engine.Handle(new("enable", policy));
+        var past = DateTime.UtcNow.AddMinutes(-5).ToFileTimeUtc();
+
+        Assert.Equal(
+            ProcessClassification.LauncherOnly,
+            engine.ClassifyProcess(
+                Path.Combine(winDir, "System32", "cmd.exe"),
+                1,
+                past,
+                policy,
+                isAlreadyActive: true,
+                previousCaptureMode: GlobalCaptureMode.LauncherOnly));
+
+        Assert.Equal(
+            ProcessClassification.LauncherOnly,
+            engine.ClassifyProcess(
+                Path.Combine(winDir, "System32", "WindowsPowerShell", "v1.0", "powershell.exe"),
+                1,
+                past,
+                policy,
+                isAlreadyActive: true,
+                previousCaptureMode: GlobalCaptureMode.LauncherOnly));
+    }
+
+    [Fact]
+    public void GlobalSpoofResponsePreservesErrorDetail()
+    {
+        var status = new GlobalSpoofStatus(false, []);
+        var response = new GlobalSpoofResponse(status, 2, "Missing service payload");
+
+        Assert.False(response.Status.Enabled);
+        Assert.Equal(2, response.Error);
+        Assert.Equal("Missing service payload", response.ErrorDetail);
+    }
+
     private static GlobalEngine CreateEngine() => new(new NativeProcessController(new FakeSpoofLauncher()), NullLogger<GlobalEngine>.Instance);
 }

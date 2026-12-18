@@ -142,6 +142,10 @@ public sealed class CliRunner(
                 {
                     _out.WriteLine(localization.Format("Global_ProcessMode", state.ProcessId, state.Path, localization.GetString(state.StatusKey), localization.GetString(state.CaptureModeKey), state.Error));
                 }
+                if (response.Error != 0 && !string.IsNullOrWhiteSpace(response.ErrorDetail))
+                {
+                    _err.WriteLine(response.ErrorDetail);
+                }
                 return response.Error == 0 ? 0 : 1;
             }
             catch (Exception exception) when (exception is IOException or TimeoutException or UnauthorizedAccessException or OperationCanceledException or System.ComponentModel.Win32Exception or InvalidOperationException)

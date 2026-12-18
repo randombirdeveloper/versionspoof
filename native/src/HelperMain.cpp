@@ -557,6 +557,25 @@ bool ParseArgs(LPCWSTR cmdLine, HelperArgs& args) noexcept
     return args.pid != 0u && args.dllPath[0] != L'\0';
 }
 
+void EnableDebugPrivilege() noexcept
+{
+    HANDLE hToken = nullptr;
+    if (!OpenProcessToken(GetCurrentProcess(), TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY, &hToken))
+        return;
+
+    LUID luid = {};
+    if (LookupPrivilegeValueW(nullptr, SE_DEBUG_NAME, &luid))
+    {
+        TOKEN_PRIVILEGES tp = {};
+        tp.PrivilegeCount = 1u;
+        tp.Privileges[0].Luid = luid;
+        tp.Privileges[0].Attributes = SE_PRIVILEGE_ENABLED;
+        AdjustTokenPrivileges(hToken, FALSE, &tp, sizeof(tp), nullptr, nullptr);
+    }
+
+    CloseHandle(hToken);
+}
+
 }
 
 int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLine, int nShowCmd)
@@ -565,6 +584,8 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     (void)hPrevInstance;
     (void)lpCmdLine;
     (void)nShowCmd;
+
+    EnableDebugPrivilege();
 
     LPCWSTR rawCmdLine = GetCommandLineW();
     LPCWSTR ifeoRemainder = nullptr;

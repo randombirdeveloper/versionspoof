@@ -156,7 +156,7 @@ public sealed class WindowsGlobalServiceSetup : IGlobalServiceSetup
     private static async Task WaitForAsync(ServiceController service, ServiceControllerStatus desired, CancellationToken cancellationToken)
     {
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(TimeSpan.FromSeconds(25));
+        timeout.CancelAfter(TimeSpan.FromSeconds(32));
         var observedStartPending = false;
         while (true)
         {

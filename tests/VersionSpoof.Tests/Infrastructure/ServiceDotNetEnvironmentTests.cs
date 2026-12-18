@@ -119,6 +119,20 @@ public sealed class ServiceDotNetEnvironmentTests
         Assert.Equal(1067, fallback);
     }
 
+    [Fact]
+    public void ExtractErrorCodeAndDetailPreserveSpecificExceptions()
+    {
+        Assert.Equal(2, ElevatedGlobalController.ExtractErrorCode(new FileNotFoundException("VersionSpoof.Service.exe")));
+        Assert.Equal(3, ElevatedGlobalController.ExtractErrorCode(new DirectoryNotFoundException("Missing folder")));
+        Assert.Equal(5, ElevatedGlobalController.ExtractErrorCode(new UnauthorizedAccessException("Access denied")));
+        Assert.Equal(1460, ElevatedGlobalController.ExtractErrorCode(new TimeoutException("Pipe timed out")));
+        Assert.Equal(1067, ElevatedGlobalController.ExtractErrorCode(new IOException("broken")));
+
+        var wrapped = new InvalidOperationException("outer", new Win32Exception(1058, "inner detail"));
+        Assert.Equal("inner detail", ElevatedGlobalController.ExtractErrorDetail(wrapped));
+        Assert.Equal("plain detail", ElevatedGlobalController.ExtractErrorDetail(new IOException("plain detail")));
+    }
+
     private static IEnumerable<string> EnumerateFakeDirectories(string path, string root, string version)
     {
         if (string.Equals(path, Path.Combine(root, "host", "fxr"), StringComparison.OrdinalIgnoreCase))

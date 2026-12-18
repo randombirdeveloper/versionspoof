@@ -67,8 +67,13 @@ public:
                             if (cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
                                 error = ERROR_DLL_INIT_FAILED;
                         }
-                        if (error == ERROR_SUCCESS && MH_EnableHook(MH_ALL_HOOKS) != MH_OK)
-                            error = ERROR_DLL_INIT_FAILED;
+                        if (error == ERROR_SUCCESS)
+                        {
+                            if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK)
+                                s_hooksEnabled = true;
+                            else
+                                error = ERROR_DLL_INIT_FAILED;
+                        }
                         if (error != ERROR_SUCCESS)
                         {
                             MH_DisableHook(MH_ALL_HOOKS);
@@ -77,10 +82,18 @@ public:
                             RegistryHooks::Cleanup();
                             ChildProcessHooks::Cleanup();
                             WmiHooks::Cleanup();
+                            s_hooksEnabled = false;
                             s_minHookInitialized = false;
                             s_installedFlags = 0u;
                         }
                     }
+                }
+                else if (!s_hooksEnabled)
+                {
+                    if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK)
+                        s_hooksEnabled = true;
+                    else
+                        error = ERROR_DLL_INIT_FAILED;
                 }
                 if (error == ERROR_SUCCESS)
                 {
@@ -116,6 +129,11 @@ public:
             s_expiresAt = 0u;
             SpoofConfigStore::Clear();
             PebSpoofer::Restore();
+            if (s_minHookInitialized && s_hooksEnabled)
+            {
+                MH_DisableHook(MH_ALL_HOOKS);
+                s_hooksEnabled = false;
+            }
         }
         else if (request.operation != HookOperation::Query)
             error = ERROR_INVALID_FUNCTION;
@@ -154,6 +172,7 @@ public:
             RegistryHooks::Cleanup();
             ChildProcessHooks::Cleanup();
             WmiHooks::Cleanup();
+            s_hooksEnabled = false;
             s_minHookInitialized = false;
         }
     }
@@ -174,6 +193,7 @@ private:
     static inline HANDLE s_leaseTimer = nullptr;
     static inline ULONGLONG s_expiresAt = 0u;
     static inline bool s_minHookInitialized = false;
+    static inline bool s_hooksEnabled = false;
     static inline uint32_t s_installedFlags = 0u;
     static inline SRWLOCK s_controlLock = SRWLOCK_INIT;
 };

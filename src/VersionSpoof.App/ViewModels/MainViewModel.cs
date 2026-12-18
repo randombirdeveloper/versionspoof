@@ -1197,8 +1197,26 @@ public sealed class MainViewModel : ObservableObject
             }
             ApplyGlobalStatus(response.Status);
             NotifyGlobalDraft();
-            StatusKind = response.Error == 0 ? "Success" : "Error";
-            StatusText = response.Error == 0 ? GlobalStatus : _localization.Format("Global_Error", response.Error);
+            if (response.Error == 0)
+            {
+                StatusKind = "Success";
+                StatusText = GlobalStatus;
+            }
+            else
+            {
+                StatusKind = "Error";
+                var baseError = _localization.Format("Global_Error", response.Error);
+                if (!string.IsNullOrWhiteSpace(response.ErrorDetail))
+                {
+                    StatusText = $"{baseError} — {response.ErrorDetail}";
+                    _diagnosticsLog.Log(DiagnosticSeverity.Error, $"{baseError} ({response.ErrorDetail})");
+                }
+                else
+                {
+                    StatusText = baseError;
+                    _diagnosticsLog.Log(DiagnosticSeverity.Error, baseError);
+                }
+            }
             if (!string.IsNullOrEmpty(GlobalTelemetrySummary))
             {
                 _diagnosticsLog.Log(DiagnosticSeverity.Info, GlobalTelemetrySummary);

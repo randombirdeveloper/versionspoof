@@ -30,7 +30,7 @@ public sealed class ControlServer(GlobalEngine engine, ILogger<ControlServer> lo
             {
                 await pipe.WaitForConnectionAsync(stoppingToken).ConfigureAwait(false);
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-                deadline.CancelAfter(TimeSpan.FromSeconds(5));
+                deadline.CancelAfter(TimeSpan.FromSeconds(15));
                 using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
                 using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
                 var content = new StringBuilder();
@@ -48,7 +48,8 @@ public sealed class ControlServer(GlobalEngine engine, ILogger<ControlServer> lo
                 var request = JsonSerializer.Deserialize<GlobalSpoofRequest>(content.ToString());
                 if (request is not null)
                 {
-                    await writer.WriteLineAsync(JsonSerializer.Serialize(engine.Handle(request)).AsMemory(), deadline.Token).ConfigureAwait(false);
+                    var response = await engine.HandleAsync(request, deadline.Token).ConfigureAwait(false);
+                    await writer.WriteLineAsync(JsonSerializer.Serialize(response).AsMemory(), deadline.Token).ConfigureAwait(false);
                 }
             }
             catch (Exception exception) when (exception is IOException or JsonException or OperationCanceledException or ArgumentException)

@@ -107,6 +107,7 @@ Invoke-Tool $ClangPP (@(
     '-municode',
     '-static',
     (Join-Path $SrcDir 'HelperMain.cpp'),
+    '-ladvapi32',
     '-o', (Join-Path $OutDir 'VersionSpoofHelper64.exe')
 ))
 
@@ -117,6 +118,7 @@ Invoke-Tool $ClangPP (@(
     '-municode',
     '-static',
     (Join-Path $SrcDir 'HelperMain.cpp'),
+    '-ladvapi32',
     '-o', (Join-Path $OutDir 'VersionSpoofHelper32.exe')
 ))
 

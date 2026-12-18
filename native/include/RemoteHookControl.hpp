@@ -6,6 +6,23 @@
 
 namespace vspoof {
 
+inline HANDLE CreateModuleSnapshotWithRetry(DWORD pid) noexcept
+{
+    HANDLE snapshot = INVALID_HANDLE_VALUE;
+    for (int attempt = 0; attempt < 8; ++attempt)
+    {
+        snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, pid);
+        if (snapshot == INVALID_HANDLE_VALUE && GetLastError() == ERROR_BAD_LENGTH)
+        {
+            if (attempt + 1 < 8)
+                Sleep(10u);
+            continue;
+        }
+        break;
+    }
+    return snapshot;
+}
+
 inline DWORD ExecuteRemoteControl(HANDLE process, LPCWSTR dllPath, HookControlRequest& request) noexcept
 {
     if (!process || !dllPath || !*dllPath)
@@ -20,7 +37,7 @@ inline DWORD ExecuteRemoteControl(HANDLE process, LPCWSTR dllPath, HookControlRe
     FreeLibrary(local);
     if (!offset)
         return ERROR_PROC_NOT_FOUND;
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, GetProcessId(process));
+    HANDLE snapshot = CreateModuleSnapshotWithRetry(GetProcessId(process));
     if (snapshot == INVALID_HANDLE_VALUE)
         return GetLastError();
     MODULEENTRY32W module = {};
@@ -88,7 +105,7 @@ inline void DeactivateStaleHookModules(HANDLE process, LPCWSTR currentDllPath) n
     if (!currentFileName || !*currentFileName)
         return;
 
-    HANDLE snapshot = CreateToolhelp32Snapshot(TH32CS_SNAPMODULE | TH32CS_SNAPMODULE32, GetProcessId(process));
+    HANDLE snapshot = CreateModuleSnapshotWithRetry(GetProcessId(process));
     if (snapshot == INVALID_HANDLE_VALUE)
         return;
 

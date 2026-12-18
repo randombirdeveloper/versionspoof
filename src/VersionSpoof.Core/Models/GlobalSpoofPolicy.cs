@@ -73,4 +73,4 @@ public sealed record GlobalSpoofStatus(
 
 public sealed record GlobalSpoofRequest(string Operation, GlobalSpoofPolicy? Policy = null);
 
-public sealed record GlobalSpoofResponse(GlobalSpoofStatus Status, int Error = 0);
+public sealed record GlobalSpoofResponse(GlobalSpoofStatus Status, int Error = 0, string? ErrorDetail = null);

@@ -532,28 +532,31 @@ private:
             return;
 
         LPCWSTR dllPath = (targetArch == 64u) ? childCfg.hook64Path : childCfg.hook32Path;
-        if (targetArch == ProcessInjector::CurrentArch() && dllPath && *dllPath)
+        if (targetArch == ProcessInjector::CurrentArch())
         {
-            DWORD injectErr = ERROR_SUCCESS;
-            if (ProcessInjector::InjectDllSameArch(
-                    hProcess,
-                    dllPath,
-                    &injectErr,
-                    &childCfg,
-                    policy.leaseMilliseconds))
+            DWORD brokerErr = ERROR_SUCCESS;
+            if (ProcessInjector::SendBrokerInjectRequest(
+                    pid,
+                    GetCurrentProcessId(),
+                    createdTime,
+                    targetMode,
+                    750u,
+                    &brokerErr))
             {
                 return;
             }
 
-            DWORD brokerErr = ERROR_SUCCESS;
-            ProcessInjector::SendBrokerInjectRequest(
-                pid,
-                GetCurrentProcessId(),
-                createdTime,
-                targetMode,
-                1500u,
-                &brokerErr
-            );
+            if (dllPath && *dllPath)
+            {
+                DWORD injectErr = ERROR_SUCCESS;
+                ProcessInjector::InjectDllSameArch(
+                    hProcess,
+                    dllPath,
+                    &injectErr,
+                    &childCfg,
+                    policy.leaseMilliseconds
+                );
+            }
             return;
         }
 

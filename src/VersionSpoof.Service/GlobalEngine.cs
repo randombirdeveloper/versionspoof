@@ -34,6 +34,9 @@ public sealed partial class GlobalEngine(
     private const long ReconcileIntervalMs = 5000;
     private const long LeaseRenewalIntervalMs = 10000;
     private const long LeaseDurationMs = 30000;
+    private const int MaxTransientRetries = 3;
+    private const long TransientRetryDelayMs = 1500;
+    private const int EnableWarmupTimeoutMs = 2500;
 
     private static readonly string WindowsDirectoryPrefix =
         Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
@@ -66,6 +69,7 @@ public sealed partial class GlobalEngine(
     private readonly Dictionary<(int, long), long> _attempts = [];
     private readonly Dictionary<(int, long), long> _renewed = [];
     private readonly Dictionary<(int, long), long> _lastAttempt = [];
+    private readonly Dictionary<(int, long), int> _transientRetries = [];
     private readonly SemaphoreSlim _wakeSignal = new(0, 1);
     private readonly Channel<int> _etwStartQueue = Channel.CreateBounded<int>(new BoundedChannelOptions(512)
     {
@@ -74,8 +78,11 @@ public sealed partial class GlobalEngine(
         SingleWriter = false
     });
     private GlobalSpoofPolicy? _policy;
+    private TaskCompletionSource _scanCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _revision;
+    private long _completedScanRevision;
     private long _enabledAt;
+    private bool _engineRunning;
     private bool _disposed;
 
     public GlobalSpoofResponse Handle(GlobalSpoofRequest request)
@@ -150,6 +157,56 @@ public sealed partial class GlobalEngine(
                 return Snapshot(87);
             }
 
+            return Snapshot();
+        }
+    }
+
+    public async Task<GlobalSpoofResponse> HandleAsync(GlobalSpoofRequest request, CancellationToken cancellationToken)
+    {
+        var initial = Handle(request);
+        if (request.Operation != "enable" || initial.Error != 0)
+        {
+            return initial;
+        }
+
+        long targetRevision;
+        TaskCompletionSource? waiter;
+        lock (_sync)
+        {
+            targetRevision = _revision;
+            if (!_engineRunning || _completedScanRevision >= targetRevision)
+            {
+                return Snapshot();
+            }
+
+            waiter = _scanCompleted;
+        }
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(TimeSpan.FromMilliseconds(EnableWarmupTimeoutMs));
+
+        try
+        {
+            while (waiter is not null)
+            {
+                await waiter.Task.WaitAsync(timeoutCts.Token).ConfigureAwait(false);
+                lock (_sync)
+                {
+                    if (!_engineRunning || _completedScanRevision >= targetRevision)
+                    {
+                        break;
+                    }
+
+                    waiter = _scanCompleted;
+                }
+            }
+        }
+        catch (OperationCanceledException)
+        {
+        }
+
+        lock (_sync)
+        {
             return Snapshot();
         }
     }
@@ -233,7 +290,8 @@ public sealed partial class GlobalEngine(
         long created,
         GlobalSpoofPolicy policy,
         bool isAlreadyActive,
-        bool ignoreIncludeExisting = false)
+        bool ignoreIncludeExisting = false,
+        GlobalCaptureMode previousCaptureMode = GlobalCaptureMode.Unknown)
     {
         if (sessionId == 0 || (policy.SessionId is not null && sessionId != policy.SessionId))
         {
@@ -260,6 +318,11 @@ public sealed partial class GlobalEngine(
         if (fullPath.StartsWith(WindowsDirectoryPrefix, StringComparison.OrdinalIgnoreCase) && !isAllowedWindowsTool)
         {
             return ProcessClassification.Skip;
+        }
+
+        if (isAlreadyActive && previousCaptureMode == GlobalCaptureMode.LauncherOnly)
+        {
+            return ProcessClassification.LauncherOnly;
         }
 
         if (!ignoreIncludeExisting && !policy.IncludeExisting && created < Volatile.Read(ref _enabledAt) && !isAlreadyActive)
@@ -378,35 +441,43 @@ public sealed partial class GlobalEngine(
 
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        try
+        lock (_sync)
         {
-            _ = StaleServiceCleanup.CleanUnlockedSiblings();
-        }
-        catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
-        {
-            logger.LogDebug(exception, "Stale service cleanup skipped");
-        }
-
-        var restored = persistedPolicy?.TryLoad();
-        if (restored is { PersistAcrossRestarts: true })
-        {
-            _ = Handle(new("enable", restored));
+            _engineRunning = true;
         }
 
         Task? etwConsumerTask = null;
-        if (etwMonitor is not null)
-        {
-            etwMonitor.ProcessStarted += OnEtwProcessStarted;
-            etwMonitor.ProcessStopped += OnEtwProcessStopped;
-            _ = etwMonitor.Start();
-            etwConsumerTask = ProcessEtwStartsAsync(stoppingToken);
-        }
-
-        long lastScannedRevision = -1;
-        long lastReconcileTick = 0;
+        Task? heartbeatTask = null;
 
         try
         {
+            try
+            {
+                _ = StaleServiceCleanup.CleanUnlockedSiblings();
+            }
+            catch (Exception exception) when (exception is IOException or UnauthorizedAccessException)
+            {
+                logger.LogDebug(exception, "Stale service cleanup skipped");
+            }
+
+            var restored = persistedPolicy?.TryLoad();
+            if (restored is { PersistAcrossRestarts: true })
+            {
+                _ = Handle(new("enable", restored));
+            }
+
+            if (etwMonitor is not null)
+            {
+                etwMonitor.ProcessStarted += OnEtwProcessStarted;
+                etwMonitor.ProcessStopped += OnEtwProcessStopped;
+                _ = etwMonitor.Start();
+                etwConsumerTask = ProcessEtwStartsAsync(stoppingToken);
+            }
+
+            heartbeatTask = RunHeartbeatLoopAsync(stoppingToken);
+            long lastScannedRevision = -1;
+            long lastReconcileTick = 0;
+
             while (!stoppingToken.IsCancellationRequested)
             {
                 bool enabled;
@@ -417,13 +488,9 @@ public sealed partial class GlobalEngine(
                     currentRevision = _revision;
                 }
 
-                if (enabled)
+                if (enabled && injectorPool is not null && (!injectorPool.IsWorker64Ready || !injectorPool.IsWorker32Ready))
                 {
-                    sharedPolicy?.UpdateHeartbeat();
-                    if (injectorPool is not null && (!injectorPool.IsWorker64Ready || !injectorPool.IsWorker32Ready))
-                    {
-                        await injectorPool.EnsureStartedAsync(stoppingToken).ConfigureAwait(false);
-                    }
+                    await injectorPool.EnsureStartedAsync(stoppingToken).ConfigureAwait(false);
                 }
 
                 var now = Environment.TickCount64;
@@ -437,6 +504,8 @@ public sealed partial class GlobalEngine(
                     bool shouldStopWorkers;
                     lock (_sync)
                     {
+                        _completedScanRevision = Math.Max(_completedScanRevision, currentRevision);
+                        SignalScanCompletedLocked();
                         shouldStopWorkers = _policy is null && !_states.Values.Any(state => state.Active);
                     }
 
@@ -454,6 +523,23 @@ public sealed partial class GlobalEngine(
         }
         finally
         {
+            lock (_sync)
+            {
+                _engineRunning = false;
+                SignalScanCompletedLocked();
+            }
+
+            if (heartbeatTask is not null)
+            {
+                try
+                {
+                    await heartbeatTask.ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+            }
+
             if (etwMonitor is not null)
             {
                 etwMonitor.ProcessStarted -= OnEtwProcessStarted;
@@ -516,6 +602,30 @@ public sealed partial class GlobalEngine(
         return new(new(_policy is not null, states, telemetry), error);
     }
 
+    private async Task RunHeartbeatLoopAsync(CancellationToken stoppingToken)
+    {
+        while (!stoppingToken.IsCancellationRequested)
+        {
+            await Task.Delay(TimeSpan.FromMilliseconds(HeartbeatIntervalMs), stoppingToken).ConfigureAwait(false);
+            bool enabled;
+            lock (_sync)
+            {
+                enabled = _policy is not null;
+            }
+
+            if (enabled)
+            {
+                sharedPolicy?.UpdateHeartbeat();
+            }
+        }
+    }
+
+    private void SignalScanCompletedLocked()
+    {
+        _scanCompleted.TrySetResult();
+        _scanCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
+    }
+
     private void OnEtwProcessStarted(int pid)
     {
         _ = _etwStartQueue.Writer.TryWrite(pid);
@@ -528,10 +638,7 @@ public sealed partial class GlobalEngine(
             var stoppedKeys = _states.Keys.Where(key => key.Item1 == pid).ToArray();
             foreach (var key in stoppedKeys)
             {
-                _states.Remove(key);
-                _attempts.Remove(key);
-                _renewed.Remove(key);
-                _lastAttempt.Remove(key);
+                RemoveProcessTrackingLocked(key);
             }
         }
     }
@@ -561,6 +668,7 @@ public sealed partial class GlobalEngine(
 
         try
         {
+            await Task.Delay(35, cancellationToken).ConfigureAwait(false);
             using var process = Process.GetProcessById(pid);
             var key = (process.Id, process.StartTime.ToFileTimeUtc());
             GlobalProcessState? previous;
@@ -574,8 +682,7 @@ public sealed partial class GlobalEngine(
                 }
 
                 _states.TryGetValue(key, out previous);
-                if (_attempts.GetValueOrDefault(key, -1) == revision &&
-                    (previous?.Active != true || Environment.TickCount64 - _lastAttempt.GetValueOrDefault(key) < LeaseRenewalIntervalMs))
+                if (ShouldSkipProcessAttemptLocked(key, revision, previous))
                 {
                     return;
                 }
@@ -593,7 +700,8 @@ public sealed partial class GlobalEngine(
                 key.Item2,
                 policy,
                 previous?.Active == true,
-                ignoreIncludeExisting: true);
+                ignoreIncludeExisting: true,
+                previousCaptureMode: previous?.CaptureMode ?? GlobalCaptureMode.Unknown);
             if (classification == ProcessClassification.Skip)
             {
                 return;
@@ -617,12 +725,7 @@ public sealed partial class GlobalEngine(
 
             lock (_sync)
             {
-                _attempts[key] = revision;
-                _lastAttempt[key] = Environment.TickCount64;
-                if (error == 0)
-                {
-                    _renewed[key] = Environment.TickCount64;
-                }
+                RecordAttemptOutcomeLocked(key, revision, error, eligible: true);
 
                 _states[key] = state with
                 {
@@ -675,8 +778,7 @@ public sealed partial class GlobalEngine(
                             policy = _policy;
                             revision = _revision;
                             _states.TryGetValue(key, out previous);
-                            if (_attempts.GetValueOrDefault(key, -1) == revision &&
-                                (previous?.Active != true || Environment.TickCount64 - _lastAttempt.GetValueOrDefault(key) < LeaseRenewalIntervalMs))
+                            if (ShouldSkipProcessAttemptLocked(key, revision, previous))
                             {
                                 return;
                             }
@@ -695,7 +797,13 @@ public sealed partial class GlobalEngine(
 
                         var classification = policy is null
                             ? ProcessClassification.Skip
-                            : ClassifyProcess(path, process.SessionId, key.Item2, policy, previous?.Active == true);
+                            : ClassifyProcess(
+                                path,
+                                process.SessionId,
+                                key.Item2,
+                                policy,
+                                previous?.Active == true,
+                                previousCaptureMode: previous?.CaptureMode ?? GlobalCaptureMode.Unknown);
                         var launcherOnly = classification == ProcessClassification.LauncherOnly;
                         var targetProfile = classification switch
                         {
@@ -724,12 +832,7 @@ public sealed partial class GlobalEngine(
 
                         lock (_sync)
                         {
-                            _attempts[key] = revision;
-                            _lastAttempt[key] = Environment.TickCount64;
-                            if (error == 0 && eligible)
-                            {
-                                _renewed[key] = Environment.TickCount64;
-                            }
+                            RecordAttemptOutcomeLocked(key, revision, error, eligible);
 
                             _states[key] = state with
                             {
@@ -750,13 +853,59 @@ public sealed partial class GlobalEngine(
         {
             foreach (var key in _states.Keys.Where(key => !alive.ContainsKey(key)).ToArray())
             {
-                _states.Remove(key);
-                _attempts.Remove(key);
-                _renewed.Remove(key);
-                _lastAttempt.Remove(key);
+                RemoveProcessTrackingLocked(key);
             }
         }
     }
+
+    private bool ShouldSkipProcessAttemptLocked((int, long) key, long revision, GlobalProcessState? previous)
+    {
+        if (_attempts.GetValueOrDefault(key, -1) != revision)
+        {
+            return false;
+        }
+
+        var elapsedMs = Environment.TickCount64 - _lastAttempt.GetValueOrDefault(key);
+        if (previous?.Active == true)
+        {
+            return elapsedMs < LeaseRenewalIntervalMs;
+        }
+
+        var canRetryTransient = previous is { Error: not 0 } &&
+            IsTransientError(previous.Error) &&
+            _transientRetries.GetValueOrDefault(key) < MaxTransientRetries &&
+            elapsedMs >= TransientRetryDelayMs;
+        return !canRetryTransient;
+    }
+
+    private void RecordAttemptOutcomeLocked((int, long) key, long revision, int error, bool eligible)
+    {
+        _attempts[key] = revision;
+        _lastAttempt[key] = Environment.TickCount64;
+        if (error == 0)
+        {
+            _transientRetries.Remove(key);
+            if (eligible)
+            {
+                _renewed[key] = Environment.TickCount64;
+            }
+        }
+        else if (IsTransientError(error))
+        {
+            _transientRetries[key] = _transientRetries.GetValueOrDefault(key) + 1;
+        }
+    }
+
+    private void RemoveProcessTrackingLocked((int, long) key)
+    {
+        _states.Remove(key);
+        _attempts.Remove(key);
+        _renewed.Remove(key);
+        _lastAttempt.Remove(key);
+        _transientRetries.Remove(key);
+    }
+
+    private static bool IsTransientError(int error) => error is 24 or 299 or 1460 or 231;
 
     private Task<int> ExecuteTargetAsync(
         GlobalProcessState target,
