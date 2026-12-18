@@ -410,14 +410,15 @@ int RunIfeoLauncher(LPCWSTR remainder) noexcept
         if (!brokerOk)
         {
             const uint32_t targetArch = vspoof::ProcessInjector::DetectProcessArchitecture(pi.hProcess);
-            if (targetArch == vspoof::ProcessInjector::CurrentArch())
+            if (targetArch == 64u || targetArch == 32u)
             {
                 wchar_t targetPath[1024] = {};
                 DWORD mitigationErr = ERROR_SUCCESS;
                 if (vspoof::ProcessInjector::QueryProcessImagePath(pi.hProcess, targetPath, ARRAYSIZE(targetPath)) &&
                     !vspoof::GlobalPolicyReader::IsVersionSpoofBinary(policy, targetPath) &&
                     !vspoof::GlobalPolicyReader::IsExcludedPath(policy, targetPath) &&
-                    !vspoof::GlobalPolicyReader::IsInWindowsDirectory(targetPath) &&
+                    (!vspoof::GlobalPolicyReader::IsInWindowsDirectory(targetPath) ||
+                     vspoof::GlobalPolicyReader::IsAllowedWindowsTool(targetPath)) &&
                     !vspoof::ProcessInjector::IsMitigationBlocked(pi.hProcess, mitigationErr))
                 {
                     vspoof::SpoofConfig childCfg = {};
@@ -438,13 +439,31 @@ int RunIfeoLauncher(LPCWSTR remainder) noexcept
                         if (dllPath && *dllPath)
                         {
                             DWORD injectErr = ERROR_SUCCESS;
-                            vspoof::ProcessInjector::InjectDllSameArch(
-                                pi.hProcess,
-                                dllPath,
-                                &injectErr,
-                                &childCfg,
-                                policy.leaseMilliseconds
-                            );
+                            if (targetArch == vspoof::ProcessInjector::CurrentArch())
+                            {
+                                vspoof::ProcessInjector::InjectDllSameArch(
+                                    pi.hProcess,
+                                    dllPath,
+                                    &injectErr,
+                                    &childCfg,
+                                    policy.leaseMilliseconds
+                                );
+                            }
+                            else
+                            {
+                                LPCWSTR helperPath = (targetArch == 64u) ? childCfg.helper64Path : childCfg.helper32Path;
+                                if (helperPath && *helperPath)
+                                {
+                                    vspoof::ProcessInjector::InjectViaHelper(
+                                        helperPath,
+                                        pi.dwProcessId,
+                                        dllPath,
+                                        &injectErr,
+                                        nullptr,
+                                        &childCfg
+                                    );
+                                }
+                            }
                         }
                     }
                 }

@@ -37,7 +37,10 @@ inline DWORD ExecuteRemoteControl(HANDLE process, LPCWSTR dllPath, HookControlRe
     FreeLibrary(local);
     if (!offset)
         return ERROR_PROC_NOT_FOUND;
-    HANDLE snapshot = CreateModuleSnapshotWithRetry(GetProcessId(process));
+    const DWORD pid = GetProcessId(process);
+    if (pid == 0u)
+        return ERROR_INVALID_HANDLE;
+    HANDLE snapshot = CreateModuleSnapshotWithRetry(pid);
     if (snapshot == INVALID_HANDLE_VALUE)
         return GetLastError();
     MODULEENTRY32W module = {};
@@ -105,7 +108,10 @@ inline void DeactivateStaleHookModules(HANDLE process, LPCWSTR currentDllPath) n
     if (!currentFileName || !*currentFileName)
         return;
 
-    HANDLE snapshot = CreateModuleSnapshotWithRetry(GetProcessId(process));
+    const DWORD pid = GetProcessId(process);
+    if (pid == 0u)
+        return;
+    HANDLE snapshot = CreateModuleSnapshotWithRetry(pid);
     if (snapshot == INVALID_HANDLE_VALUE)
         return;
 

@@ -79,7 +79,8 @@ public sealed class JsonProfileRepositoryTests : IDisposable
             LanguageCode = "fr",
             LastProfileName = "Work",
             LastTargetPath = @"C:\app.exe",
-            Theme = AppTheme.Light
+            Theme = AppTheme.Light,
+            MinimizeToTray = true
         });
 
         var loaded = repo.LoadSettings();
@@ -88,6 +89,7 @@ public sealed class JsonProfileRepositoryTests : IDisposable
         Assert.Equal("Work", loaded.LastProfileName);
         Assert.Equal(@"C:\app.exe", loaded.LastTargetPath);
         Assert.Equal(AppTheme.Light, loaded.Theme);
+        Assert.True(loaded.MinimizeToTray);
     }
 
     [Fact]
@@ -98,6 +100,18 @@ public sealed class JsonProfileRepositoryTests : IDisposable
 
         Assert.Empty(repo.LoadProfiles());
         Assert.Equal(AppTheme.Dark, repo.LoadSettings().Theme);
+    }
+
+    [Fact]
+    public void CorruptedStoreIsNotOverwrittenOnSave()
+    {
+        const string corruptPayload = "{ invalid json";
+        File.WriteAllText(_storePath, corruptPayload);
+        var repo = new JsonProfileRepository(_storePath);
+
+        Assert.ThrowsAny<Exception>(() => repo.SaveProfile(new SpoofProfile { Name = "NewProfile" }));
+        Assert.ThrowsAny<Exception>(() => repo.SaveSettings(new AppSettings { LanguageCode = "en" }));
+        Assert.Equal(corruptPayload, File.ReadAllText(_storePath));
     }
 
     public void Dispose()

@@ -49,6 +49,9 @@ public:
             s_tlsSlot = TLS_OUT_OF_INDEXES;
         }
         s_fastproxHooked.store(false, std::memory_order_release);
+        s_fastproxModule = nullptr;
+        s_fastproxGetTarget = nullptr;
+        s_fastproxNextTarget = nullptr;
         s_loadLibraryExWOrig = nullptr;
         s_wbemGetOrig = nullptr;
         s_wbemNextOrig = nullptr;
@@ -73,6 +76,9 @@ private:
 
     static inline SRWLOCK s_attachLock = SRWLOCK_INIT;
     static inline std::atomic<bool> s_fastproxHooked{false};
+    static inline HMODULE s_fastproxModule = nullptr;
+    static inline LPVOID s_fastproxGetTarget = nullptr;
+    static inline LPVOID s_fastproxNextTarget = nullptr;
     static inline DWORD s_tlsSlot = TLS_OUT_OF_INDEXES;
     static inline PFN_LoadLibraryExW s_loadLibraryExWOrig = nullptr;
     static inline PFN_WbemGet s_wbemGetOrig = nullptr;
@@ -357,16 +363,47 @@ private:
 
     static inline void TryAttachLoadedFastprox(bool enableImmediately) noexcept
     {
-        if (s_fastproxHooked.load(std::memory_order_acquire))
-            return;
-
         HMODULE hFastProx = GetModuleHandleW(L"fastprox.dll");
         if (!hFastProx)
+        {
+            AcquireSRWLockExclusive(&s_attachLock);
+            if (s_fastproxGetTarget)
+            {
+                MH_RemoveHook(s_fastproxGetTarget);
+                s_fastproxGetTarget = nullptr;
+            }
+            if (s_fastproxNextTarget)
+            {
+                MH_RemoveHook(s_fastproxNextTarget);
+                s_fastproxNextTarget = nullptr;
+            }
+            s_fastproxHooked.store(false, std::memory_order_release);
+            s_fastproxModule = nullptr;
+            ReleaseSRWLockExclusive(&s_attachLock);
+            return;
+        }
+
+        if (s_fastproxHooked.load(std::memory_order_acquire) && s_fastproxModule == hFastProx)
             return;
 
         AcquireSRWLockExclusive(&s_attachLock);
-        if (!s_fastproxHooked.load(std::memory_order_relaxed))
+        if (!s_fastproxHooked.load(std::memory_order_relaxed) || s_fastproxModule != hFastProx)
         {
+            if (s_fastproxModule != hFastProx)
+            {
+                if (s_fastproxGetTarget)
+                {
+                    MH_RemoveHook(s_fastproxGetTarget);
+                    s_fastproxGetTarget = nullptr;
+                }
+                if (s_fastproxNextTarget)
+                {
+                    MH_RemoveHook(s_fastproxNextTarget);
+                    s_fastproxNextTarget = nullptr;
+                }
+                s_fastproxHooked.store(false, std::memory_order_release);
+            }
+
             LPVOID pGet = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemGetSymbol));
             LPVOID pNext = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemNextSymbol));
             bool hookedAny = false;
@@ -378,6 +415,7 @@ private:
             {
                 if (enableImmediately)
                     MH_EnableHook(pGet);
+                s_fastproxGetTarget = pGet;
                 hookedAny = true;
             }
 
@@ -388,11 +426,15 @@ private:
             {
                 if (enableImmediately)
                     MH_EnableHook(pNext);
+                s_fastproxNextTarget = pNext;
                 hookedAny = true;
             }
 
             if (hookedAny)
+            {
+                s_fastproxModule = hFastProx;
                 s_fastproxHooked.store(true, std::memory_order_release);
+            }
         }
         ReleaseSRWLockExclusive(&s_attachLock);
     }

@@ -60,12 +60,25 @@ public:
 
     static inline void TryAttachBranding(bool enableImmediately) noexcept
     {
-        if (s_brandingHooked.load(std::memory_order_acquire) ||
-            !s_brandingEnabled.load(std::memory_order_acquire))
+        if (!s_brandingEnabled.load(std::memory_order_acquire))
             return;
 
         HMODULE hWinBrand = GetModuleHandleW(L"winbrand.dll");
         if (!hWinBrand)
+        {
+            AcquireSRWLockExclusive(&s_attachLock);
+            if (s_brandingTarget)
+            {
+                MH_RemoveHook(s_brandingTarget);
+                s_brandingTarget = nullptr;
+            }
+            s_brandingHooked.store(false, std::memory_order_release);
+            s_brandingModule = nullptr;
+            ReleaseSRWLockExclusive(&s_attachLock);
+            return;
+        }
+
+        if (s_brandingHooked.load(std::memory_order_acquire) && s_brandingModule == hWinBrand)
             return;
 
         LPVOID target = reinterpret_cast<LPVOID>(GetProcAddress(hWinBrand, "BrandingFormatString"));
@@ -73,9 +86,18 @@ public:
             return;
 
         AcquireSRWLockExclusive(&s_attachLock);
-        if (!s_brandingHooked.load(std::memory_order_relaxed) &&
+        if ((!s_brandingHooked.load(std::memory_order_relaxed) || s_brandingModule != hWinBrand) &&
             s_brandingEnabled.load(std::memory_order_relaxed))
         {
+            if (s_brandingModule != hWinBrand)
+            {
+                if (s_brandingTarget)
+                {
+                    MH_RemoveHook(s_brandingTarget);
+                    s_brandingTarget = nullptr;
+                }
+                s_brandingHooked.store(false, std::memory_order_release);
+            }
             if (MH_CreateHook(
                     target,
                     reinterpret_cast<LPVOID>(&BrandingFormatString_hook),
@@ -83,6 +105,8 @@ public:
             {
                 if (enableImmediately)
                     MH_EnableHook(target);
+                s_brandingTarget = target;
+                s_brandingModule = hWinBrand;
                 s_brandingHooked.store(true, std::memory_order_release);
             }
         }
@@ -91,50 +115,74 @@ public:
 
     static inline void TryAttachNetApi(bool enableImmediately) noexcept
     {
-        const bool needWksta = !s_wkstaHooked.load(std::memory_order_acquire);
-        const bool needServer = !s_serverHooked.load(std::memory_order_acquire);
-        if (!needWksta && !needServer)
-            return;
-
-        HMODULE hWksCli = needWksta ? GetModuleHandleW(L"wkscli.dll") : nullptr;
-        HMODULE hSrvCli = needServer ? GetModuleHandleW(L"srvcli.dll") : nullptr;
-        HMODULE hNetApi = ((needWksta && !hWksCli) || (needServer && !hSrvCli))
+        HMODULE hWksCli = GetModuleHandleW(L"wkscli.dll");
+        HMODULE hSrvCli = GetModuleHandleW(L"srvcli.dll");
+        HMODULE hNetApi = (!hWksCli || !hSrvCli)
             ? GetModuleHandleW(L"netapi32.dll")
             : nullptr;
 
-        if (!hWksCli && !hSrvCli && !hNetApi)
-            return;
-
+        HMODULE wkstaMod = nullptr;
         LPVOID wkstaTarget = nullptr;
-        if (needWksta)
+        if (hWksCli)
         {
-            wkstaTarget = hWksCli
-                ? reinterpret_cast<LPVOID>(GetProcAddress(hWksCli, "NetWkstaGetInfo"))
-                : nullptr;
-            if (!wkstaTarget && hNetApi)
-            {
-                wkstaTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetWkstaGetInfo"));
-            }
+            wkstaTarget = reinterpret_cast<LPVOID>(GetProcAddress(hWksCli, "NetWkstaGetInfo"));
+            if (wkstaTarget)
+                wkstaMod = hWksCli;
+        }
+        if (!wkstaTarget && hNetApi)
+        {
+            wkstaTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetWkstaGetInfo"));
+            if (wkstaTarget)
+                wkstaMod = hNetApi;
         }
 
+        HMODULE serverMod = nullptr;
         LPVOID serverTarget = nullptr;
-        if (needServer)
+        if (hSrvCli)
         {
-            serverTarget = hSrvCli
-                ? reinterpret_cast<LPVOID>(GetProcAddress(hSrvCli, "NetServerGetInfo"))
-                : nullptr;
-            if (!serverTarget && hNetApi)
-            {
-                serverTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetServerGetInfo"));
-            }
+            serverTarget = reinterpret_cast<LPVOID>(GetProcAddress(hSrvCli, "NetServerGetInfo"));
+            if (serverTarget)
+                serverMod = hSrvCli;
+        }
+        if (!serverTarget && hNetApi)
+        {
+            serverTarget = reinterpret_cast<LPVOID>(GetProcAddress(hNetApi, "NetServerGetInfo"));
+            if (serverTarget)
+                serverMod = hNetApi;
         }
 
-        if (!wkstaTarget && !serverTarget)
+        const bool wkstaUpToDate = wkstaMod
+            ? (s_wkstaHooked.load(std::memory_order_acquire) && s_wkstaModule == wkstaMod)
+            : (!s_wkstaHooked.load(std::memory_order_acquire) && s_wkstaModule == nullptr);
+        const bool serverUpToDate = serverMod
+            ? (s_serverHooked.load(std::memory_order_acquire) && s_serverModule == serverMod)
+            : (!s_serverHooked.load(std::memory_order_acquire) && s_serverModule == nullptr);
+
+        if (wkstaUpToDate && serverUpToDate)
             return;
 
         AcquireSRWLockExclusive(&s_attachLock);
-        if (wkstaTarget && !s_wkstaHooked.load(std::memory_order_relaxed))
+        if (!wkstaMod)
         {
+            if (s_wkstaTarget)
+            {
+                MH_RemoveHook(s_wkstaTarget);
+                s_wkstaTarget = nullptr;
+            }
+            s_wkstaHooked.store(false, std::memory_order_release);
+            s_wkstaModule = nullptr;
+        }
+        else if (!s_wkstaHooked.load(std::memory_order_relaxed) || s_wkstaModule != wkstaMod)
+        {
+            if (s_wkstaModule != wkstaMod)
+            {
+                if (s_wkstaTarget)
+                {
+                    MH_RemoveHook(s_wkstaTarget);
+                    s_wkstaTarget = nullptr;
+                }
+                s_wkstaHooked.store(false, std::memory_order_release);
+            }
             if (MH_CreateHook(
                     wkstaTarget,
                     reinterpret_cast<LPVOID>(&NetWkstaGetInfo_hook),
@@ -142,11 +190,33 @@ public:
             {
                 if (enableImmediately)
                     MH_EnableHook(wkstaTarget);
+                s_wkstaTarget = wkstaTarget;
+                s_wkstaModule = wkstaMod;
                 s_wkstaHooked.store(true, std::memory_order_release);
             }
         }
-        if (serverTarget && !s_serverHooked.load(std::memory_order_relaxed))
+
+        if (!serverMod)
         {
+            if (s_serverTarget)
+            {
+                MH_RemoveHook(s_serverTarget);
+                s_serverTarget = nullptr;
+            }
+            s_serverHooked.store(false, std::memory_order_release);
+            s_serverModule = nullptr;
+        }
+        else if (!s_serverHooked.load(std::memory_order_relaxed) || s_serverModule != serverMod)
+        {
+            if (s_serverModule != serverMod)
+            {
+                if (s_serverTarget)
+                {
+                    MH_RemoveHook(s_serverTarget);
+                    s_serverTarget = nullptr;
+                }
+                s_serverHooked.store(false, std::memory_order_release);
+            }
             if (MH_CreateHook(
                     serverTarget,
                     reinterpret_cast<LPVOID>(&NetServerGetInfo_hook),
@@ -154,6 +224,8 @@ public:
             {
                 if (enableImmediately)
                     MH_EnableHook(serverTarget);
+                s_serverTarget = serverTarget;
+                s_serverModule = serverMod;
                 s_serverHooked.store(true, std::memory_order_release);
             }
         }
@@ -167,6 +239,12 @@ public:
         s_brandingHooked.store(false, std::memory_order_release);
         s_wkstaHooked.store(false, std::memory_order_release);
         s_serverHooked.store(false, std::memory_order_release);
+        s_brandingModule = nullptr;
+        s_wkstaModule = nullptr;
+        s_serverModule = nullptr;
+        s_brandingTarget = nullptr;
+        s_wkstaTarget = nullptr;
+        s_serverTarget = nullptr;
         s_getVersionExWOrig = nullptr;
         s_getVersionExAOrig = nullptr;
         s_getVersionOrig = nullptr;
@@ -234,6 +312,12 @@ private:
     static inline std::atomic<bool> s_brandingHooked{false};
     static inline std::atomic<bool> s_wkstaHooked{false};
     static inline std::atomic<bool> s_serverHooked{false};
+    static inline HMODULE s_brandingModule = nullptr;
+    static inline HMODULE s_wkstaModule = nullptr;
+    static inline HMODULE s_serverModule = nullptr;
+    static inline LPVOID s_brandingTarget = nullptr;
+    static inline LPVOID s_wkstaTarget = nullptr;
+    static inline LPVOID s_serverTarget = nullptr;
     static inline PFN_GetVersionExW s_getVersionExWOrig = nullptr;
     static inline PFN_GetVersionExA s_getVersionExAOrig = nullptr;
     static inline PFN_GetVersion    s_getVersionOrig    = nullptr;

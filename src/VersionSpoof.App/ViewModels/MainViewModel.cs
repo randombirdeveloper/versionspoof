@@ -1319,10 +1319,16 @@ public sealed class MainViewModel : ObservableObject
     private bool AddOrUpdateGlobalAppRule(string rawTarget, SpoofProfile? selectedProfile = null, string? editingTarget = null)
     {
         var target = rawTarget.Trim().Trim('"');
-        if (!string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
-            (!Path.IsPathFullyQualified(target) && target.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0))
+        var fileName = Path.GetFileName(target);
+        if (target.Length <= 4 ||
+            target.Length >= 260 ||
+            target.IndexOfAny(['*', '?']) >= 0 ||
+            !string.Equals(Path.GetExtension(target), ".exe", StringComparison.OrdinalIgnoreCase) ||
+            fileName.Length <= 4 ||
+            fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
         {
             StatusText = _localization.GetString("List_InvalidName");
+            StatusKind = "Error";
             return false;
         }
         var profile = selectedProfile?.Clone() ?? BuildCurrentProfile();
@@ -1334,6 +1340,7 @@ public sealed class MainViewModel : ObservableObject
                 string.Equals(target, current, StringComparison.OrdinalIgnoreCase))
             {
                 StatusText = _localization.GetString("List_Duplicate");
+                StatusKind = "Error";
                 return false;
             }
             if (string.Equals(current, editingTarget ?? target, StringComparison.OrdinalIgnoreCase))
@@ -1354,6 +1361,7 @@ public sealed class MainViewModel : ObservableObject
         else
         {
             StatusText = _localization.GetString("Global_RuleLimit");
+            StatusKind = "Error";
             return false;
         }
 

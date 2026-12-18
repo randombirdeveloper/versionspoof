@@ -441,7 +441,7 @@ public:
             existing.config = *configuration;
             existing.leaseMilliseconds = resolvedLeaseMs;
         }
-        else if (leaseMilliseconds > 0u)
+        else if (resolvedLeaseMs > 0u)
         {
             existing.leaseMilliseconds = resolvedLeaseMs;
         }
@@ -556,7 +556,7 @@ public:
             request.config = *configuration;
             request.leaseMilliseconds = resolvedLeaseMs;
         }
-        else if (leaseMilliseconds > 0u)
+        else if (resolvedLeaseMs > 0u)
         {
             request.leaseMilliseconds = resolvedLeaseMs;
         }

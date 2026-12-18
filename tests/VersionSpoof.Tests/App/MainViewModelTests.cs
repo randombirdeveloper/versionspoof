@@ -550,6 +550,23 @@ public sealed class MainViewModelTests
         Assert.Equal(2, vm.GlobalAppRules.Count);
     }
 
+    [Fact]
+    public void GlobalAppRuleValidationRejectsWildcardsAndBareExtensionWithErrorStatus()
+    {
+        var vm = CreateViewModel("en", new CapturingGlobalController());
+        vm.TargetScope = TargetScope.MachineWide;
+
+        vm.GlobalRuleTargetInput = ".exe";
+        vm.AddGlobalAppRuleCommand.Execute(null);
+        Assert.Empty(vm.GlobalAppRules);
+        Assert.Equal("Error", vm.StatusKind);
+
+        vm.GlobalRuleTargetInput = @"C:\Tools\app*.exe";
+        vm.AddGlobalAppRuleCommand.Execute(null);
+        Assert.Empty(vm.GlobalAppRules);
+        Assert.Equal("Error", vm.StatusKind);
+    }
+
     private sealed class CapturingGlobalController : IGlobalSpoofController
     {
         public GlobalSpoofRequest? LastRequest { get; private set; }

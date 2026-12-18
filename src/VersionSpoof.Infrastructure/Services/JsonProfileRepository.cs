@@ -56,7 +56,7 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
 
         lock (_syncLock)
         {
-            var store = ReadStore();
+            var store = ReadStore(throwOnError: true);
             var existingIndex = store.Profiles.FindIndex(p =>
                 string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
 
@@ -83,7 +83,7 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
 
         lock (_syncLock)
         {
-            var store = ReadStore();
+            var store = ReadStore(throwOnError: true);
             var removed = store.Profiles.RemoveAll(p =>
                 string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
             if (removed > 0)
@@ -130,13 +130,14 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
     {
         lock (_syncLock)
         {
-            var store = ReadStore();
+            var store = ReadStore(throwOnError: false);
             return new AppSettings
             {
                 LanguageCode = store.Settings.LanguageCode,
                 LastProfileName = store.Settings.LastProfileName,
                 LastTargetPath = store.Settings.LastTargetPath,
-                Theme = store.Settings.Theme
+                Theme = store.Settings.Theme,
+                MinimizeToTray = store.Settings.MinimizeToTray
             };
         }
     }
@@ -145,19 +146,20 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
     {
         lock (_syncLock)
         {
-            var store = ReadStore();
+            var store = ReadStore(throwOnError: true);
             store.Settings = new AppSettings
             {
                 LanguageCode = settings.LanguageCode,
                 LastProfileName = settings.LastProfileName,
                 LastTargetPath = settings.LastTargetPath,
-                Theme = settings.Theme
+                Theme = settings.Theme,
+                MinimizeToTray = settings.MinimizeToTray
             };
             WriteStore(store);
         }
     }
 
-    private ProfileStore ReadStore()
+    private ProfileStore ReadStore(bool throwOnError = false)
     {
         try
         {
@@ -170,7 +172,7 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
             var parsed = JsonSerializer.Deserialize<ProfileStore>(json, SerializerOptions);
             return parsed ?? new ProfileStore();
         }
-        catch
+        catch when (!throwOnError)
         {
             return new ProfileStore();
         }
@@ -185,7 +187,26 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
         }
 
         var json = JsonSerializer.Serialize(store, SerializerOptions);
-        File.WriteAllText(_filePath, json);
+        var tempPath = $"{_filePath}.{Guid.NewGuid():N}.tmp";
+        try
+        {
+            File.WriteAllText(tempPath, json);
+            File.Move(tempPath, _filePath, overwrite: true);
+        }
+        catch
+        {
+            try
+            {
+                if (File.Exists(tempPath))
+                {
+                    File.Delete(tempPath);
+                }
+            }
+            catch
+            {
+            }
+            throw;
+        }
     }
 
     private sealed class ProfileStore

@@ -59,12 +59,13 @@ public:
                         else
                         {
                             OsVersionHooks::Install(cfg);
-                            WmiHooks::Install();
-                            if (cfg.HasFlag(SpoofFlags::SpoofRegistry) && !RegistryHooks::Install())
+                            if (!WmiHooks::Install())
                                 error = ERROR_DLL_INIT_FAILED;
-                            if (cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
+                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofRegistry) && !RegistryHooks::Install())
+                                error = ERROR_DLL_INIT_FAILED;
+                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
                                 FileVersionHooks::Install();
-                            if (cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
+                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
                                 error = ERROR_DLL_INIT_FAILED;
                         }
                         if (error == ERROR_SUCCESS)
@@ -78,6 +79,7 @@ public:
                         {
                             MH_DisableHook(MH_ALL_HOOKS);
                             MH_Uninitialize();
+                            FileVersionHooks::ClearTrackedBlocks();
                             OsVersionHooks::Cleanup();
                             RegistryHooks::Cleanup();
                             ChildProcessHooks::Cleanup();
@@ -159,11 +161,13 @@ public:
     {
         if (processTerminating)
             return;
+        AcquireSRWLockExclusive(&s_controlLock);
+        s_expiresAt = 0u;
         PebSpoofer::Restore();
         SpoofConfigStore::Clear();
         GlobalPolicyReader::Cleanup();
 
-        if (!processTerminating && s_minHookInitialized)
+        if (s_minHookInitialized)
         {
             MH_DisableHook(MH_ALL_HOOKS);
             MH_Uninitialize();
@@ -172,9 +176,11 @@ public:
             RegistryHooks::Cleanup();
             ChildProcessHooks::Cleanup();
             WmiHooks::Cleanup();
-            s_hooksEnabled = false;
             s_minHookInitialized = false;
+            s_hooksEnabled = false;
+            s_installedFlags = 0u;
         }
+        ReleaseSRWLockExclusive(&s_controlLock);
     }
 
 private:

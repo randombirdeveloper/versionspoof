@@ -45,7 +45,14 @@ public sealed class ElevatedGlobalController : IGlobalSpoofController
         using var elevated = Process.Start(start) ?? throw new Win32Exception(31);
         using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
         deadline.CancelAfter(TimeSpan.FromMinutes(2));
-        await pipe.WaitForConnectionAsync(deadline.Token).ConfigureAwait(false);
+        var connectTask = pipe.WaitForConnectionAsync(deadline.Token);
+        var exitTask = elevated.WaitForExitAsync(deadline.Token);
+        var completedTask = await Task.WhenAny(connectTask, exitTask).ConfigureAwait(false);
+        if (completedTask == exitTask && !connectTask.IsCompletedSuccessfully)
+        {
+            throw new Win32Exception(elevated.ExitCode != 0 ? elevated.ExitCode : 1067);
+        }
+        await connectTask.ConfigureAwait(false);
         using var writer = new StreamWriter(pipe, new UTF8Encoding(false), leaveOpen: true) { AutoFlush = true };
         using var reader = new StreamReader(pipe, Encoding.UTF8, leaveOpen: true);
         await writer.WriteLineAsync(JsonSerializer.Serialize(request).AsMemory(), deadline.Token).ConfigureAwait(false);
