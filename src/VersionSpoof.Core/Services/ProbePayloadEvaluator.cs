@@ -83,7 +83,7 @@ public sealed class ProbePayloadEvaluator(ILocalizationService localization) : I
             payload.DeviceFamily >= 0
                 ? payload.DeviceFamily.ToString(CultureInfo.InvariantCulture)
                 : localization.GetString("Value_NotAvailable"),
-            payload.DeviceFamily == (int)profile.DeviceFamily,
+            (long)payload.DeviceFamily == profile.DeviceFamily,
             !brandingEnabled)
         {
             Unavailable = payload.DeviceFamily < 0

@@ -45,6 +45,10 @@ public partial class MainWindow : Window
         _themeService.ThemeChanged += OnThemeChanged;
         Closing += OnWindowClosing;
         Closed += OnWindowClosed;
+        if (Application.Current is not null)
+        {
+            Application.Current.SessionEnding += OnSessionEnding;
+        }
     }
 
     protected override void OnSourceInitialized(EventArgs e)
@@ -130,8 +134,17 @@ public partial class MainWindow : Window
         });
     }
 
+    private void OnSessionEnding(object? sender, SessionEndingCancelEventArgs e)
+    {
+        _isExplicitExit = true;
+    }
+
     private void OnWindowClosed(object? sender, EventArgs e)
     {
+        if (Application.Current is not null)
+        {
+            Application.Current.SessionEnding -= OnSessionEnding;
+        }
         Closing -= OnWindowClosing;
         _themeService.ThemeChanged -= OnThemeChanged;
         _viewModel.LogEntries.CollectionChanged -= OnLogEntriesChanged;

@@ -773,7 +773,8 @@
                 </StackPanel>
 
                 <TabControl Margin="0,24,0,0" Style="{StaticResource WorkspaceTabsStyle}"
-                            ItemContainerStyle="{StaticResource WorkspaceTabStyle}">
+                            ItemContainerStyle="{StaticResource WorkspaceTabStyle}"
+                            SelectedIndex="{Binding SelectedOutputTabIndex, Mode=TwoWay}">
                     <TabItem Header="{Binding Loc[Section_VerifyResults]}">
                         <StackPanel>
                             <TextBlock Text="{Binding Loc[Hint_VerificationEmpty]}" TextWrapping="Wrap"

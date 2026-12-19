@@ -34,7 +34,6 @@ public sealed class ElevatedCleanupController(ISystemCleanupService inner) : ISy
             return await _inner.ExecuteAsync(options, cancellationToken).ConfigureAwait(false);
         }
 
-        SystemCleanupResult? localResult = null;
         var localOptions = new SystemCleanupOptions(
             RemoveService: false,
             RemoveContextMenu: options.RemoveContextMenu,
@@ -42,11 +41,6 @@ public sealed class ElevatedCleanupController(ISystemCleanupService inner) : ISy
             RemovePersistedPolicy: false,
             RemoveServiceFiles: false,
             RemoveSavedProfiles: options.RemoveSavedProfiles);
-
-        if (localOptions.HasAnySelection)
-        {
-            localResult = await _inner.ExecuteAsync(localOptions, cancellationToken).ConfigureAwait(false);
-        }
 
         var elevatedOptions = new SystemCleanupOptions(
             RemoveService: options.RemoveService,
@@ -56,11 +50,26 @@ public sealed class ElevatedCleanupController(ISystemCleanupService inner) : ISy
             RemoveServiceFiles: options.RemoveServiceFiles,
             RemoveSavedProfiles: false);
 
-        var elevatedResult = await RelayElevatedAsync(identity, elevatedOptions, cancellationToken).ConfigureAwait(false);
+        SystemCleanupResult? elevatedResult = null;
+        if (elevatedOptions.HasAnySelection)
+        {
+            elevatedResult = await RelayElevatedAsync(identity, elevatedOptions, cancellationToken).ConfigureAwait(false);
+        }
+
+        SystemCleanupResult? localResult = null;
+        if (localOptions.HasAnySelection)
+        {
+            localResult = await _inner.ExecuteAsync(localOptions, cancellationToken).ConfigureAwait(false);
+        }
 
         if (localResult is null)
         {
-            return elevatedResult;
+            return elevatedResult ?? new SystemCleanupResult(true, [], []);
+        }
+
+        if (elevatedResult is null)
+        {
+            return localResult;
         }
 
         var completed = new List<string>(localResult.CompletedStepKeys.Count + elevatedResult.CompletedStepKeys.Count);

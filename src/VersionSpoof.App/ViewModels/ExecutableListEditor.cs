@@ -11,14 +11,17 @@ public sealed class ExecutableListEditor : ObservableObject
 {
     private readonly ObservableCollection<string> _items = [];
     private readonly bool _fullPath;
+    private readonly int _maxItems;
     private readonly ILocalizationService _localization;
     private string _input = string.Empty;
     private string? _selected;
     private string _messageKey = string.Empty;
+    private int _messageLimit;
 
-    public ExecutableListEditor(bool fullPath, IDialogService dialogs, ILocalizationService localization, IClipboardService clipboard)
+    public ExecutableListEditor(bool fullPath, IDialogService dialogs, ILocalizationService localization, IClipboardService clipboard, int maxItems = 0)
     {
         _fullPath = fullPath;
+        _maxItems = maxItems;
         _localization = localization;
         Items = new(_items);
         BrowseCommand = new RelayCommand(() =>
@@ -46,7 +49,11 @@ public sealed class ExecutableListEditor : ObservableObject
     public ReadOnlyObservableCollection<string> Items { get; }
     public int Count => _items.Count;
     public string Text => string.Join(Environment.NewLine, _items);
-    public string Message => _messageKey.Length == 0 ? string.Empty : _localization.GetString(_messageKey);
+    public string Message => _messageKey.Length == 0
+        ? string.Empty
+        : _messageLimit > 0 && _messageKey == "List_LimitReached"
+            ? _localization.Format(_messageKey, _messageLimit)
+            : _localization.GetString(_messageKey);
     public RelayCommand BrowseCommand { get; }
     public RelayCommand AddCommand { get; }
     public RelayCommand UpdateCommand { get; }
@@ -99,6 +106,11 @@ public sealed class ExecutableListEditor : ObservableObject
             else if (_items.Contains(normalized, StringComparer.OrdinalIgnoreCase))
             {
                 message = "List_Duplicate";
+            }
+            else if (_maxItems > 0 && _items.Count >= _maxItems)
+            {
+                _messageLimit = _maxItems;
+                message = "List_LimitReached";
             }
             else
             {
@@ -155,6 +167,10 @@ public sealed class ExecutableListEditor : ObservableObject
                     return false;
                 }
                 value = Path.GetFullPath(value);
+                if (value.Length >= 260)
+                {
+                    return false;
+                }
             }
             else
             {
@@ -164,7 +180,8 @@ public sealed class ExecutableListEditor : ObservableObject
                     return false;
                 }
             }
-            return string.Equals(Path.GetExtension(value), ".exe", StringComparison.OrdinalIgnoreCase);
+            return Path.GetFileName(value).Length > 4 &&
+                string.Equals(Path.GetExtension(value), ".exe", StringComparison.OrdinalIgnoreCase);
         }
         catch (Exception exception) when (exception is ArgumentException or NotSupportedException or PathTooLongException)
         {
@@ -174,6 +191,10 @@ public sealed class ExecutableListEditor : ObservableObject
 
     private void SetMessage(string key)
     {
+        if (key != "List_LimitReached")
+        {
+            _messageLimit = 0;
+        }
         _messageKey = key;
         OnPropertyChanged(nameof(Message));
     }

@@ -104,7 +104,7 @@ public sealed class CliCommandFormatter(IPresetCatalog presetCatalog) : ICliComm
             sb.Append(" --wait");
         }
 
-        if (!string.IsNullOrWhiteSpace(profile.TargetPath))
+        if (profile.TargetScope != TargetScope.MachineWide && !string.IsNullOrWhiteSpace(profile.TargetPath))
         {
             sb.Append(" -- ").Append(QuoteIfNeeded(profile.TargetPath));
             if (!string.IsNullOrWhiteSpace(profile.Arguments))
@@ -144,11 +144,6 @@ public sealed class CliCommandFormatter(IPresetCatalog presetCatalog) : ICliComm
 
     private static string QuoteIfNeeded(string value)
     {
-        if (value.Length == 0 || value.IndexOfAny([' ', '\t', '"']) >= 0)
-        {
-            return $"\"{value.Replace("\"", "\\\"", StringComparison.Ordinal)}\"";
-        }
-
-        return value;
+        return CliArgumentParser.QuoteArgument(value);
     }
 }

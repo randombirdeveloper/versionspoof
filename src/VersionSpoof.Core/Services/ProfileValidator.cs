@@ -19,7 +19,7 @@ public sealed class ProfileValidator(IFileSystem fileSystem, IPresetCatalog? pre
             errors.Add(new ValidationError("Field_Minor", "Validation_MinorRange"));
         }
 
-        if (profile.Build == 0)
+        if (profile.Build == 0 || profile.Build > 65535)
         {
             errors.Add(new ValidationError("Field_Build", "Validation_BuildRange"));
         }

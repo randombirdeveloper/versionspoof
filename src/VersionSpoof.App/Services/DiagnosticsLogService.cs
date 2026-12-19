@@ -6,7 +6,7 @@ namespace VersionSpoof.App.Services;
 
 public sealed class DiagnosticsLogService(TimeProvider? timeProvider = null) : IDiagnosticsLogService
 {
-    private const int MaxEntries = 500;
+    public const int MaxEntries = 500;
     private readonly TimeProvider _timeProvider = timeProvider ?? TimeProvider.System;
     private readonly List<DiagnosticLogEntry> _entries = [];
 

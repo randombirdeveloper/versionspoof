@@ -61,6 +61,12 @@ public sealed class CliRunner(
             return 2;
         }
 
+        if (!string.IsNullOrWhiteSpace(options.PresetId) && presetCatalog.GetById(options.PresetId) is null)
+        {
+            _err.WriteLine(localization.Format("Cli_PresetNotFound", options.PresetId));
+            return 2;
+        }
+
         SpoofProfile profile;
         if (!string.IsNullOrWhiteSpace(options.ProfileName))
         {
@@ -78,7 +84,11 @@ public sealed class CliRunner(
             profile = cliParser.BuildProfile(options, presetCatalog);
         }
 
-        if (options.GlobalOperation is not null || profile.TargetScope == TargetScope.MachineWide)
+        if (options.GlobalOperation is not null ||
+            (profile.TargetScope == TargetScope.MachineWide &&
+             !options.RunVerificationTest &&
+             !options.StartSession &&
+             string.IsNullOrWhiteSpace(options.TargetPath)))
         {
             if (globalController is null || options.StartSession || options.RunVerificationTest || !string.IsNullOrWhiteSpace(options.TargetPath))
             {

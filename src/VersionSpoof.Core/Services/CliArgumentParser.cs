@@ -401,6 +401,51 @@ public sealed class CliArgumentParser : ICliParser
         return options;
     }
 
+    internal static string QuoteArgument(string value)
+    {
+        if (value.Length > 0 && value.IndexOfAny([' ', '\t', '"']) < 0)
+        {
+            return value;
+        }
+
+        var sb = new StringBuilder(value.Length + 2);
+        sb.Append('"');
+        var backslashes = 0;
+        foreach (var ch in value)
+        {
+            if (ch == '\\')
+            {
+                backslashes++;
+                continue;
+            }
+
+            if (ch == '"')
+            {
+                sb.Append('\\', backslashes * 2 + 1);
+                sb.Append('"');
+                backslashes = 0;
+            }
+            else
+            {
+                if (backslashes > 0)
+                {
+                    sb.Append('\\', backslashes);
+                    backslashes = 0;
+                }
+
+                sb.Append(ch);
+            }
+        }
+
+        if (backslashes > 0)
+        {
+            sb.Append('\\', backslashes * 2);
+        }
+
+        sb.Append('"');
+        return sb.ToString();
+    }
+
     private static string JoinArguments(string[] args, int startIndex)
     {
         var sb = new StringBuilder();
@@ -411,15 +456,7 @@ public sealed class CliArgumentParser : ICliParser
                 sb.Append(' ');
             }
 
-            var arg = args[j];
-            if (arg.Length == 0 || arg.IndexOfAny([' ', '\t', '"']) >= 0)
-            {
-                sb.Append('"').Append(arg.Replace("\"", "\\\"", StringComparison.Ordinal)).Append('"');
-            }
-            else
-            {
-                sb.Append(arg);
-            }
+            sb.Append(QuoteArgument(args[j]));
         }
         return sb.ToString();
     }

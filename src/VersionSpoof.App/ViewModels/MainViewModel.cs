@@ -24,10 +24,12 @@ public sealed class MainViewModel : ObservableObject
     private readonly IThemeService _themeService;
     private readonly IDiagnosticsLogService _diagnosticsLog;
 
+    private const int LiveProcessesTabIndex = 4;
     private bool _suppressPresetSync;
     private bool _isBusy;
     private bool _isDetailedEditOpen;
     private int _activeDetailedTab;
+    private int _selectedOutputTabIndex;
     private TargetScope _targetScope = TargetScope.AllApplications;
     private string _statusText = string.Empty;
     private string _statusKind = "Ready";
@@ -356,7 +358,7 @@ public sealed class MainViewModel : ObservableObject
         _themeService = themeService;
         _diagnosticsLog = diagnosticsLog;
 
-        Exclusions = new(true, dialogService, localization, clipboardService);
+        Exclusions = new(true, dialogService, localization, clipboardService, maxItems: 64);
         IfeoTargets = new(false, dialogService, localization, clipboardService);
         Exclusions.Changed += (_, _) => NotifyGlobalDraft();
         IfeoTargets.Changed += (_, _) => NotifyGlobalDraft();
@@ -474,6 +476,11 @@ public sealed class MainViewModel : ObservableObject
             }
         }
 
+        if (string.IsNullOrWhiteSpace(TargetPath) && !string.IsNullOrWhiteSpace(settings.LastTargetPath))
+        {
+            TargetPath = settings.LastTargetPath;
+        }
+
         UpdateCliPreview();
         _appliedGlobalDraft = SerializeGlobalDraft(BuildGlobalPolicy());
         _diagnosticsLog.Log(DiagnosticSeverity.Info, _localization.Format("Log_AppInitialized", HostOsVersion));
@@ -551,6 +558,10 @@ public sealed class MainViewModel : ObservableObject
                 OnPropertyChanged(nameof(EffectivePropagateToChildren));
                 OnPropertyChanged(nameof(ScopeHintText));
                 OnPropertyChanged(nameof(LaunchButtonLabel));
+                if (!IsGlobalScope && SelectedOutputTabIndex == LiveProcessesTabIndex)
+                {
+                    SelectedOutputTabIndex = 0;
+                }
                 LaunchCommand.RaiseCanExecuteChanged();
                 UpdateCliPreview();
             }
@@ -607,6 +618,12 @@ public sealed class MainViewModel : ObservableObject
     public bool IsVersionTabSelected => _activeDetailedTab == 0;
     public bool IsLayersTabSelected => _activeDetailedTab == 1;
     public bool IsProfilesTabSelected => _activeDetailedTab == 2;
+
+    public int SelectedOutputTabIndex
+    {
+        get => _selectedOutputTabIndex;
+        set => SetProperty(ref _selectedOutputTabIndex, value);
+    }
 
     public string ActiveVersionSummary
     {
@@ -1041,7 +1058,7 @@ public sealed class MainViewModel : ObservableObject
         {
             flags |= SpoofLayerFlags.SpoofBranding;
         }
-        if (PropagateToChildren)
+        if (EffectivePropagateToChildren)
         {
             flags |= SpoofLayerFlags.PropagateToChildren;
         }
@@ -1172,6 +1189,8 @@ public sealed class MainViewModel : ObservableObject
                 if (!validation.IsValid)
                 {
                     LogValidationErrors(validation);
+                    StatusKind = "Error";
+                    StatusText = _localization.GetString(validation.Errors[0].MessageKey);
                     return false;
                 }
             }
@@ -1332,6 +1351,14 @@ public sealed class MainViewModel : ObservableObject
             return false;
         }
         var profile = selectedProfile?.Clone() ?? BuildCurrentProfile();
+        var validation = _validator.Validate(profile, false);
+        if (!validation.IsValid)
+        {
+            LogValidationErrors(validation);
+            StatusKind = "Error";
+            StatusText = _localization.GetString(validation.Errors[0].MessageKey);
+            return false;
+        }
         var existingIndex = -1;
         for (var i = 0; i < GlobalAppRules.Count; i++)
         {
@@ -1517,6 +1544,7 @@ public sealed class MainViewModel : ObservableObject
         StatusText = CleanupStatusText;
         _diagnosticsLog.Log(DiagnosticSeverity.Info, CleanupStatusText);
 
+        var cancelled = false;
         try
         {
             var result = await _systemCleanup.ExecuteAsync(options);
@@ -1531,11 +1559,6 @@ public sealed class MainViewModel : ObservableObject
                 _diagnosticsLog.Log(DiagnosticSeverity.Error, _localization.GetString(stepKey));
             }
 
-            if (_shellContextMenu is not null)
-            {
-                IsContextMenuInstalled = _shellContextMenu.IsInstalled();
-            }
-
             if (options.RemoveService)
             {
                 IsGlobalModeEnabled = false;
@@ -1544,17 +1567,6 @@ public sealed class MainViewModel : ObservableObject
                 GlobalTelemetrySummary = string.Empty;
                 GlobalProcesses.Clear();
                 OnPropertyChanged(nameof(HasGlobalProcesses));
-            }
-
-            if (options.RemoveSavedProfiles)
-            {
-                SavedProfiles.Clear();
-                foreach (var savedProfile in _profileRepository.LoadProfiles())
-                {
-                    SavedProfiles.Add(savedProfile);
-                }
-
-                SelectedSavedProfile = null;
             }
 
             if (result.Success)
@@ -1580,6 +1592,7 @@ public sealed class MainViewModel : ObservableObject
         }
         catch (System.ComponentModel.Win32Exception ex) when (ex.NativeErrorCode == 1223)
         {
+            cancelled = true;
             StatusKind = "Warning";
             CleanupStatusText = _localization.GetString("Cleanup_Cancelled");
             StatusText = CleanupStatusText;
@@ -1594,6 +1607,27 @@ public sealed class MainViewModel : ObservableObject
         }
         finally
         {
+            if (_shellContextMenu is not null)
+            {
+                IsContextMenuInstalled = _shellContextMenu.IsInstalled();
+            }
+
+            if (!cancelled && options.RemoveSavedProfiles)
+            {
+                var previousName = SelectedSavedProfile?.Name;
+                SavedProfiles.Clear();
+                foreach (var savedProfile in _profileRepository.LoadProfiles())
+                {
+                    SavedProfiles.Add(savedProfile);
+                }
+
+                _selectedSavedProfile = previousName is null
+                    ? null
+                    : SavedProfiles.FirstOrDefault(p => string.Equals(p.Name, previousName, StringComparison.OrdinalIgnoreCase));
+                OnPropertyChanged(nameof(SelectedSavedProfile));
+                DeleteProfileCommand.RaiseCanExecuteChanged();
+            }
+
             IsBusy = false;
         }
     }
@@ -1625,6 +1659,8 @@ public sealed class MainViewModel : ObservableObject
         if (!validation.IsValid)
         {
             LogValidationErrors(validation);
+            StatusKind = "Error";
+            StatusText = _localization.GetString(validation.Errors[0].MessageKey);
             return;
         }
         if (GlobalExcludedPaths.Split(['\r', '\n'], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
@@ -1798,7 +1834,18 @@ public sealed class MainViewModel : ObservableObject
 
         var profile = BuildCurrentProfile();
         profile.Name = name;
-        _profileRepository.SaveProfile(profile);
+        try
+        {
+            _profileRepository.SaveProfile(profile);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var errMsg = _localization.Format("Status_ProfileSaveFailed", ex.Message);
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, errMsg);
+            StatusKind = "Error";
+            StatusText = errMsg;
+            return;
+        }
 
         var existing = SavedProfiles.FirstOrDefault(p =>
             string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
@@ -1861,7 +1908,18 @@ public sealed class MainViewModel : ObservableObject
             return;
         }
 
-        _profileRepository.ExportProfile(profile, filePath);
+        try
+        {
+            _profileRepository.ExportProfile(profile, filePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var errMsg = _localization.Format("Status_ProfileExportFailed", ex.Message);
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, errMsg);
+            StatusKind = "Error";
+            StatusText = errMsg;
+            return;
+        }
         _diagnosticsLog.Log(DiagnosticSeverity.Success, _localization.Format("Log_ProfileExported", filePath));
         StatusKind = "Success";
         StatusText = _localization.Format("Status_ProfileExported", Path.GetFileName(filePath));
@@ -2060,6 +2118,11 @@ public sealed class MainViewModel : ObservableObject
 
     private void OnLogEntryAdded(object? sender, DiagnosticLogEntry entry)
     {
+        while (LogEntries.Count >= DiagnosticsLogService.MaxEntries)
+        {
+            LogEntries.RemoveAt(0);
+        }
+
         LogEntries.Add(new DiagnosticLogEntryViewModel(entry));
         OnPropertyChanged(nameof(DiagnosticsLog));
     }
