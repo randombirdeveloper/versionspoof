@@ -51,7 +51,7 @@ public sealed class LiveVerificationService(
             probeProfile.TargetPath = psPath;
             probeProfile.Arguments = $"-NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File \"{scriptPath}\"";
             probeProfile.WorkingDirectory = tempDir;
-            probeProfile.WaitForExit = true;
+            probeProfile.WaitForExit = false;
 
             var launchResult = launcher.Launch(probeProfile);
             if (!launchResult.Success)
@@ -63,12 +63,45 @@ public sealed class LiveVerificationService(
                 };
             }
 
+            var exitCode = launchResult.ProcessExitCode;
+            if (launchResult.ProcessId > 0)
+            {
+                using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+                timeout.CancelAfter(TimeSpan.FromSeconds(30));
+                try
+                {
+                    using var process = Process.GetProcessById((int)launchResult.ProcessId);
+                    try
+                    {
+                        await process.WaitForExitAsync(timeout.Token).ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        if (!process.HasExited)
+                        {
+                            process.Kill(entireProcessTree: true);
+                            await process.WaitForExitAsync(CancellationToken.None).ConfigureAwait(false);
+                        }
+
+                        throw;
+                    }
+
+                    exitCode = process.ExitCode;
+                }
+                catch (ArgumentException)
+                {
+                }
+                catch (InvalidOperationException)
+                {
+                }
+            }
+
             if (!File.Exists(outputPath))
             {
                 return new ProbeReport
                 {
                     Success = false,
-                    ErrorMessage = localization.Format("Verify_OutputMissing", launchResult.ProcessExitCode)
+                    ErrorMessage = localization.Format("Verify_OutputMissing", exitCode)
                 };
             }
 

@@ -63,13 +63,23 @@ public sealed class WindowsGlobalServiceSetup : IGlobalServiceSetup
         var installed = registered is not null && ServicePayloadComparer.Matches(source, Path.GetDirectoryName(registered)!, files);
         if (!installed)
         {
-            if (registered is not null && service.Status != ServiceControllerStatus.Stopped)
+            if (registered is not null)
             {
-                if (service.Status != ServiceControllerStatus.StopPending)
+                service.Refresh();
+                if (service.Status == ServiceControllerStatus.StartPending)
                 {
-                    service.Stop();
+                    await WaitUntilNotAsync(service, ServiceControllerStatus.StartPending, cancellationToken).ConfigureAwait(false);
+                    service.Refresh();
                 }
-                await WaitForAsync(service, ServiceControllerStatus.Stopped, cancellationToken).ConfigureAwait(false);
+
+                if (service.Status != ServiceControllerStatus.Stopped)
+                {
+                    if (service.Status != ServiceControllerStatus.StopPending)
+                    {
+                        service.Stop();
+                    }
+                    await WaitForAsync(service, ServiceControllerStatus.Stopped, cancellationToken).ConfigureAwait(false);
+                }
             }
             Directory.CreateDirectory(root);
             HardenDirectory(Path.GetDirectoryName(root)!);
@@ -116,7 +126,27 @@ public sealed class WindowsGlobalServiceSetup : IGlobalServiceSetup
         {
             await WaitForAsync(service, ServiceControllerStatus.Stopped, cancellationToken).ConfigureAwait(false);
         }
-        if (service.Status == ServiceControllerStatus.Stopped)
+        else if (service.Status == ServiceControllerStatus.PausePending)
+        {
+            await WaitUntilNotAsync(service, ServiceControllerStatus.PausePending, cancellationToken).ConfigureAwait(false);
+            service.Refresh();
+        }
+
+        if (service.Status == ServiceControllerStatus.Paused)
+        {
+            try
+            {
+                service.Continue();
+            }
+            catch (InvalidOperationException)
+            {
+                service.Stop();
+                await WaitForAsync(service, ServiceControllerStatus.Stopped, cancellationToken).ConfigureAwait(false);
+                SyncServiceEnvironment();
+                service.Start();
+            }
+        }
+        else if (service.Status == ServiceControllerStatus.Stopped)
         {
             SyncServiceEnvironment();
             service.Start();
@@ -175,6 +205,21 @@ public sealed class WindowsGlobalServiceSetup : IGlobalServiceSetup
                 {
                     throw new Win32Exception(1067);
                 }
+            }
+            await Task.Delay(200, timeout.Token).ConfigureAwait(false);
+        }
+    }
+
+    private static async Task WaitUntilNotAsync(ServiceController service, ServiceControllerStatus status, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(32));
+        while (true)
+        {
+            service.Refresh();
+            if (service.Status != status)
+            {
+                return;
             }
             await Task.Delay(200, timeout.Token).ConfigureAwait(false);
         }

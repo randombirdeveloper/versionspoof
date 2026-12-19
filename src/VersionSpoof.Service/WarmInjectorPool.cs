@@ -50,10 +50,24 @@ public sealed class WarmInjectorPool(
         var directory = AppContext.BaseDirectory;
         var slot = architecture == 64 ? _worker64 : _worker32;
         var request = BuildRequest(target, profile, launcherOnly, architecture, directory);
-        var response = await slot.SendAsync(request, directory, logger, cancellationToken).ConfigureAwait(false);
+        NativeWorkerInjectResponse? response;
+        try
+        {
+            response = await slot.SendAsync(request, directory, logger, cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return 1460;
+        }
+
         if (response is { } reply)
         {
             return (int)reply.Win32Error;
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return 1460;
         }
 
         return await controller.ExecuteAsync(target, profile, cancellationToken, launcherOnly).ConfigureAwait(false);
@@ -136,25 +150,25 @@ public sealed class WarmInjectorPool(
         private readonly SemaphoreSlim _gate = new(1, 1);
         private Process? _process;
         private NamedPipeServerStream? _pipe;
-        private bool _disposed;
+        private volatile bool _isReady;
+        private int _disposed;
 
-        public bool IsReady => !_disposed && _pipe is { IsConnected: true } && _process is { HasExited: false };
+        public bool IsReady => Volatile.Read(ref _disposed) == 0 && _isReady;
 
         public async Task EnsureStartedAsync(string binDirectory, ILogger logger, CancellationToken cancellationToken)
         {
-            if (_disposed)
+            if (!await TryEnterGateAsync(cancellationToken).ConfigureAwait(false))
             {
                 return;
             }
 
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 _ = await EnsureStartedLockedAsync(binDirectory, logger, cancellationToken).ConfigureAwait(false);
             }
             finally
             {
-                _gate.Release();
+                TryReleaseGate();
             }
         }
 
@@ -164,12 +178,12 @@ public sealed class WarmInjectorPool(
             ILogger logger,
             CancellationToken cancellationToken)
         {
-            if (_disposed)
+            if (!await TryEnterGateAsync(cancellationToken).ConfigureAwait(false))
             {
                 return null;
             }
 
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            var protocolStarted = false;
             try
             {
                 if (!await EnsureStartedLockedAsync(binDirectory, logger, cancellationToken).ConfigureAwait(false))
@@ -183,6 +197,7 @@ public sealed class WarmInjectorPool(
                 using var deadline = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
                 deadline.CancelAfter(RequestTimeout);
 
+                protocolStarted = true;
                 await _pipe!.WriteAsync(requestBytes, deadline.Token).ConfigureAwait(false);
                 await _pipe.FlushAsync(deadline.Token).ConfigureAwait(false);
                 await _pipe.ReadExactlyAsync(responseBytes, deadline.Token).ConfigureAwait(false);
@@ -203,23 +218,26 @@ public sealed class WarmInjectorPool(
                     logger.LogDebug(exception, "Warm injector worker {Architecture} request failed", architecture);
                 }
 
-                CleanupLocked();
+                if (protocolStarted || exception is not OperationCanceledException || !cancellationToken.IsCancellationRequested)
+                {
+                    CleanupLocked();
+                }
+
                 return null;
             }
             finally
             {
-                _gate.Release();
+                TryReleaseGate();
             }
         }
 
         public async Task StopAsync(ILogger logger, CancellationToken cancellationToken)
         {
-            if (_disposed)
+            if (!await TryEnterGateAsync(cancellationToken).ConfigureAwait(false))
             {
                 return;
             }
 
-            await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
             try
             {
                 if (_pipe is { IsConnected: true } && _process is { HasExited: false })
@@ -252,25 +270,68 @@ public sealed class WarmInjectorPool(
             }
             finally
             {
-                _gate.Release();
+                TryReleaseGate();
             }
         }
 
         public void Dispose()
         {
-            if (_disposed)
+            if (Interlocked.Exchange(ref _disposed, 1) != 0)
             {
                 return;
             }
 
-            _disposed = true;
-            CleanupLocked();
-            _gate.Dispose();
+            _isReady = false;
+            _gate.Wait();
+            try
+            {
+                CleanupLocked();
+            }
+            finally
+            {
+                _gate.Release();
+                _gate.Dispose();
+            }
+        }
+
+        private async Task<bool> TryEnterGateAsync(CancellationToken cancellationToken)
+        {
+            if (Volatile.Read(ref _disposed) != 0)
+            {
+                return false;
+            }
+
+            try
+            {
+                await _gate.WaitAsync(cancellationToken).ConfigureAwait(false);
+                if (Volatile.Read(ref _disposed) != 0)
+                {
+                    TryReleaseGate();
+                    return false;
+                }
+
+                return true;
+            }
+            catch (ObjectDisposedException)
+            {
+                return false;
+            }
+        }
+
+        private void TryReleaseGate()
+        {
+            try
+            {
+                _gate.Release();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
         }
 
         private async Task<bool> EnsureStartedLockedAsync(string binDirectory, ILogger logger, CancellationToken cancellationToken)
         {
-            if (IsReady)
+            if (_isReady && _pipe is { IsConnected: true } && _process is { HasExited: false })
             {
                 return true;
             }
@@ -332,6 +393,7 @@ public sealed class WarmInjectorPool(
                 await connectTask.ConfigureAwait(false);
                 _pipe = pipe;
                 _process = process;
+                _isReady = true;
                 return true;
             }
             catch (Exception exception) when (exception is IOException or UnauthorizedAccessException or Win32Exception or OperationCanceledException or InvalidOperationException)
@@ -349,6 +411,7 @@ public sealed class WarmInjectorPool(
 
         private void CleanupLocked()
         {
+            _isReady = false;
             var pipe = _pipe;
             var process = _process;
             _pipe = null;

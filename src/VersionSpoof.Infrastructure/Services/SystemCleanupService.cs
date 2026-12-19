@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using System.Diagnostics;
+using System.Runtime.ExceptionServices;
 using System.Security;
 using System.ServiceProcess;
 using Microsoft.Win32;
@@ -160,19 +161,29 @@ public sealed class SystemCleanupService(
             }
         }
 
-        using var service = new ServiceController(ServiceName);
-        var exists = true;
-        try
+        using (var service = new ServiceController(ServiceName))
         {
-            _ = service.Status;
-        }
-        catch (InvalidOperationException ex) when (ex.InnerException is Win32Exception { NativeErrorCode: 1060 })
-        {
-            exists = false;
-        }
+            var exists = true;
+            try
+            {
+                _ = service.Status;
+            }
+            catch (InvalidOperationException ex) when (ex.InnerException is Win32Exception { NativeErrorCode: 1060 })
+            {
+                exists = false;
+            }
 
-        if (exists)
-        {
+            if (!exists)
+            {
+                return;
+            }
+
+            if (service.Status == ServiceControllerStatus.StartPending)
+            {
+                await WaitForStartPendingExitAsync(service, cancellationToken).ConfigureAwait(false);
+                service.Refresh();
+            }
+
             if (service.Status != ServiceControllerStatus.Stopped)
             {
                 if (service.Status != ServiceControllerStatus.StopPending)
@@ -194,9 +205,25 @@ public sealed class SystemCleanupService(
 
         using var process = Process.Start(startInfo) ?? throw new Win32Exception(31);
         await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        if (process.ExitCode is not (0 or 1060))
+        if (process.ExitCode is not (0 or 1060 or 1072))
         {
             throw new Win32Exception(process.ExitCode);
+        }
+    }
+
+    private static async Task WaitForStartPendingExitAsync(ServiceController service, CancellationToken cancellationToken)
+    {
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        while (true)
+        {
+            service.Refresh();
+            if (service.Status != ServiceControllerStatus.StartPending)
+            {
+                return;
+            }
+
+            await Task.Delay(200, timeout.Token).ConfigureAwait(false);
         }
     }
 
@@ -224,6 +251,7 @@ public sealed class SystemCleanupService(
             return;
         }
 
+        Exception? firstException = null;
         foreach (var subKeyName in root.GetSubKeyNames())
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -244,28 +272,40 @@ public sealed class SystemCleanupService(
                 continue;
             }
 
-            var canDeleteSubKey = false;
-            using (var writableKey = root.OpenSubKey(subKeyName, writable: true))
+            try
             {
-                if (writableKey is null)
+                var canDeleteSubKey = false;
+                using (var writableKey = root.OpenSubKey(subKeyName, writable: true))
                 {
-                    continue;
+                    if (writableKey is null)
+                    {
+                        continue;
+                    }
+
+                    var currentValue = writableKey.GetValue(DebuggerValueName) as string;
+                    if (!IsOwnedIfeoDebugger(currentValue))
+                    {
+                        continue;
+                    }
+
+                    writableKey.DeleteValue(DebuggerValueName, throwOnMissingValue: false);
+                    canDeleteSubKey = writableKey.ValueCount == 0 && writableKey.SubKeyCount == 0;
                 }
 
-                var currentValue = writableKey.GetValue(DebuggerValueName) as string;
-                if (!IsOwnedIfeoDebugger(currentValue))
+                if (canDeleteSubKey)
                 {
-                    continue;
+                    root.DeleteSubKey(subKeyName, throwOnMissingSubKey: false);
                 }
-
-                writableKey.DeleteValue(DebuggerValueName, throwOnMissingValue: false);
-                canDeleteSubKey = writableKey.ValueCount == 0 && writableKey.SubKeyCount == 0;
             }
-
-            if (canDeleteSubKey)
+            catch (Exception ex) when (ex is UnauthorizedAccessException or SecurityException or IOException)
             {
-                root.DeleteSubKey(subKeyName, throwOnMissingSubKey: false);
+                firstException ??= ex;
             }
+        }
+
+        if (firstException is not null)
+        {
+            ExceptionDispatchInfo.Capture(firstException).Throw();
         }
     }
 

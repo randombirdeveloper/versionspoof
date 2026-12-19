@@ -102,7 +102,7 @@ public sealed unsafe partial class SharedPolicyPublisher(
                 var slot = _view->ExcludedPaths + (i * GlobalProtocolConstants.ExcludedPathChars);
                 if (i < excludedCount)
                 {
-                    NativeLaunchConfig.CopyString(slot, GlobalProtocolConstants.ExcludedPathChars, policy.ExcludedPaths[i]);
+                    NativeLaunchConfig.CopyString(slot, GlobalProtocolConstants.ExcludedPathChars, policy.ExcludedPaths[i].Replace('/', '\\'));
                 }
                 else
                 {
@@ -138,7 +138,7 @@ public sealed unsafe partial class SharedPolicyPublisher(
                     {
                         Config = NativeSpoofConfig.FromProfile(rule.Profile, ruleFlags, hook64, hook32, helper64, helper32)
                     };
-                    NativeLaunchConfig.CopyString(entry.Target, GlobalProtocolConstants.AppRuleTargetChars, rule.Target);
+                    NativeLaunchConfig.CopyString(entry.Target, GlobalProtocolConstants.AppRuleTargetChars, rule.Target.Replace('/', '\\'));
                     _view->AppRules[i] = entry;
                 }
                 else

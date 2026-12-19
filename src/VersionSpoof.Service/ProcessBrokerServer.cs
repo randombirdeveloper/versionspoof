@@ -4,11 +4,12 @@ using System.Security.AccessControl;
 using System.Security.Principal;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Win32.SafeHandles;
 using VersionSpoof.Infrastructure.Interop;
 
 namespace VersionSpoof.Service;
 
-public sealed class ProcessBrokerServer(GlobalEngine engine, ILogger<ProcessBrokerServer> logger) : BackgroundService
+public sealed partial class ProcessBrokerServer(GlobalEngine engine, ILogger<ProcessBrokerServer> logger) : BackgroundService
 {
     private const int MaxConcurrentInstances = 8;
     private static readonly TimeSpan RequestDeadline = TimeSpan.FromSeconds(5);
@@ -47,10 +48,28 @@ public sealed class ProcessBrokerServer(GlobalEngine engine, ILogger<ProcessBrok
                     4096,
                     security);
             }
-            catch (Exception exception) when (exception is UnauthorizedAccessException or IOException)
+            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+            {
+                return;
+            }
+            catch (UnauthorizedAccessException exception)
             {
                 logger.LogDebug(exception, "Failed to create broker pipe instance");
                 return;
+            }
+            catch (IOException exception)
+            {
+                logger.LogWarning(exception, "Failed to create broker pipe instance; retrying");
+                try
+                {
+                    await Task.Delay(150, stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    return;
+                }
+
+                continue;
             }
 
             await using (pipe.ConfigureAwait(false))
@@ -79,7 +98,11 @@ public sealed class ProcessBrokerServer(GlobalEngine engine, ILogger<ProcessBrok
                     }
                     else
                     {
-                        response = await engine.HandleBrokerRequestAsync(request, deadline.Token).ConfigureAwait(false);
+                        var hasClientPid = GetNamedPipeClientProcessId(pipe.SafePipeHandle, out var clientProcessId);
+                        response = await engine.HandleBrokerRequestAsync(
+                            request,
+                            hasClientPid ? clientProcessId : 0u,
+                            deadline.Token).ConfigureAwait(false);
                     }
 
                     MemoryMarshal.Write(responseBuffer, in response);
@@ -116,4 +139,8 @@ public sealed class ProcessBrokerServer(GlobalEngine engine, ILogger<ProcessBrok
             AccessControlType.Deny));
         return security;
     }
+
+    [LibraryImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static partial bool GetNamedPipeClientProcessId(SafePipeHandle pipe, out uint clientProcessId);
 }

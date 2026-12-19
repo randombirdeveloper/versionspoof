@@ -38,11 +38,12 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
             return null;
         }
 
+        var normalizedName = name.Trim();
         lock (_syncLock)
         {
             var store = ReadStore();
             var match = store.Profiles.FirstOrDefault(p =>
-                string.Equals(p.Name, name.Trim(), StringComparison.OrdinalIgnoreCase));
+                string.Equals(p.Name?.Trim(), normalizedName, StringComparison.OrdinalIgnoreCase));
             return match?.Clone();
         }
     }
@@ -54,13 +55,15 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
             return;
         }
 
+        var normalizedName = profile.Name.Trim();
         lock (_syncLock)
         {
             var store = ReadStore(throwOnError: true);
             var existingIndex = store.Profiles.FindIndex(p =>
-                string.Equals(p.Name, profile.Name, StringComparison.OrdinalIgnoreCase));
+                string.Equals(p.Name?.Trim(), normalizedName, StringComparison.OrdinalIgnoreCase));
 
             var copy = profile.Clone();
+            copy.Name = normalizedName;
             if (existingIndex >= 0)
             {
                 store.Profiles[existingIndex] = copy;
@@ -81,11 +84,12 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
             return false;
         }
 
+        var normalizedName = name.Trim();
         lock (_syncLock)
         {
             var store = ReadStore(throwOnError: true);
             var removed = store.Profiles.RemoveAll(p =>
-                string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+                string.Equals(p.Name?.Trim(), normalizedName, StringComparison.OrdinalIgnoreCase));
             if (removed > 0)
             {
                 WriteStore(store);
@@ -170,7 +174,10 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
 
             var json = File.ReadAllText(_filePath);
             var parsed = JsonSerializer.Deserialize<ProfileStore>(json, SerializerOptions);
-            return parsed ?? new ProfileStore();
+            var store = parsed ?? new ProfileStore();
+            store.Settings ??= new AppSettings();
+            store.Profiles = (store.Profiles ?? []).Where(p => p is not null).ToList();
+            return store;
         }
         catch when (!throwOnError)
         {

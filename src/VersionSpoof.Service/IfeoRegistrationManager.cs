@@ -101,7 +101,9 @@ public sealed class IfeoRegistrationManager(ILogger<IfeoRegistrationManager>? lo
                 }
             }
 
-            foreach (var existing in _registered.ToArray())
+            var existingTargets = new HashSet<string>(_registered, StringComparer.OrdinalIgnoreCase);
+            existingTargets.UnionWith(EnumerateOwnedTargetsLocked());
+            foreach (var existing in existingTargets)
             {
                 if (!desired.Contains(existing))
                 {
@@ -155,7 +157,9 @@ public sealed class IfeoRegistrationManager(ILogger<IfeoRegistrationManager>? lo
     {
         lock (_sync)
         {
-            foreach (var target in _registered.ToArray())
+            var targets = new HashSet<string>(_registered, StringComparer.OrdinalIgnoreCase);
+            targets.UnionWith(EnumerateOwnedTargetsLocked());
+            foreach (var target in targets)
             {
                 RemoveTargetLocked(target);
             }
@@ -204,6 +208,48 @@ public sealed class IfeoRegistrationManager(ILogger<IfeoRegistrationManager>? lo
                 logger.LogDebug(exception, "Failed to remove IFEO target {Target}", target);
             }
         }
+    }
+
+    private List<string> EnumerateOwnedTargetsLocked()
+    {
+        var owned = new List<string>();
+        try
+        {
+            using var root = Registry.LocalMachine.OpenSubKey(IfeoRootPath, writable: false);
+            if (root is null)
+            {
+                return owned;
+            }
+
+            foreach (var subKeyName in root.GetSubKeyNames())
+            {
+                try
+                {
+                    using var subKey = root.OpenSubKey(subKeyName, writable: false);
+                    var currentValue = subKey?.GetValue(DebuggerValueName) as string;
+                    if (IsOwnedDebuggerValue(currentValue))
+                    {
+                        owned.Add(subKeyName);
+                    }
+                }
+                catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException or IOException)
+                {
+                    if (logger?.IsEnabled(LogLevel.Debug) == true)
+                    {
+                        logger.LogDebug(exception, "Failed to inspect IFEO subkey {Target}", subKeyName);
+                    }
+                }
+            }
+        }
+        catch (Exception exception) when (exception is UnauthorizedAccessException or SecurityException or IOException)
+        {
+            if (logger?.IsEnabled(LogLevel.Debug) == true)
+            {
+                logger.LogDebug(exception, "Failed to enumerate IFEO root key");
+            }
+        }
+
+        return owned;
     }
 
     private static bool IsOwnedDebuggerValue(string? value) =>

@@ -65,6 +65,7 @@ public sealed partial class GlobalEngine(
     };
 
     private readonly Lock _sync = new();
+    private readonly Lock _persistenceSync = new();
     private readonly Dictionary<(int, long), GlobalProcessState> _states = [];
     private readonly Dictionary<(int, long), long> _attempts = [];
     private readonly Dictionary<(int, long), long> _renewed = [];
@@ -80,6 +81,7 @@ public sealed partial class GlobalEngine(
     private GlobalSpoofPolicy? _policy;
     private TaskCompletionSource _scanCompleted = new(TaskCreationOptions.RunContinuationsAsynchronously);
     private long _revision;
+    private long _lastPersistedRevision;
     private long _completedScanRevision;
     private long _enabledAt;
     private bool _engineRunning;
@@ -87,6 +89,13 @@ public sealed partial class GlobalEngine(
 
     public GlobalSpoofResponse Handle(GlobalSpoofRequest request)
     {
+        GlobalSpoofResponse response;
+        long persistenceRevision = 0;
+        GlobalSpoofPolicy? policyToSave = null;
+        var shouldPersist = false;
+        var shouldDelete = false;
+        bool? startupAuto = null;
+
         lock (_sync)
         {
             if (request.Operation == "enable")
@@ -107,32 +116,34 @@ public sealed partial class GlobalEngine(
                 _policy = policy with
                 {
                     Profile = policy.Profile.Clone(),
-                    ExcludedPaths = [.. policy.ExcludedPaths],
+                    ExcludedPaths = [.. policy.ExcludedPaths.Select(NormalizePolicyPath)],
                     IfeoTargets = policy.IfeoTargets is null ? null : [.. policy.IfeoTargets],
                     AppRules = policy.AppRules is null
                         ? null
-                        : [.. policy.AppRules.Select(rule => new GlobalAppRule(rule.Target, rule.Profile.Clone()))]
+                        : [.. policy.AppRules.Select(rule => new GlobalAppRule(NormalizePolicyPath(rule.Target), rule.Profile.Clone()))]
                 };
                 Volatile.Write(ref _enabledAt, DateTime.UtcNow.ToFileTimeUtc());
                 _revision++;
+                persistenceRevision = _revision;
+                shouldPersist = true;
 
                 var baseDir = AppContext.BaseDirectory;
                 sharedPolicy?.Publish(_policy, baseDir);
                 ifeoManager?.SyncTargets(_policy.IfeoTargets ?? [], Path.Combine(baseDir, "VersionSpoofHelper64.exe"));
                 if (_policy.PersistAcrossRestarts)
                 {
-                    TrySavePersistedPolicy(_policy);
+                    policyToSave = _policy;
                     if (persistedPolicy is { IsDefaultLocation: true })
                     {
-                        PersistedPolicyStore.TryConfigureServiceStartup(true);
+                        startupAuto = true;
                     }
                 }
                 else
                 {
-                    persistedPolicy?.Delete();
+                    shouldDelete = true;
                     if (persistedPolicy is { IsDefaultLocation: true })
                     {
-                        PersistedPolicyStore.TryConfigureServiceStartup(false);
+                        startupAuto = false;
                     }
                 }
 
@@ -142,12 +153,14 @@ public sealed partial class GlobalEngine(
             {
                 _policy = null;
                 _revision++;
+                persistenceRevision = _revision;
+                shouldPersist = true;
+                shouldDelete = true;
                 sharedPolicy?.Disable();
                 ifeoManager?.ClearAll();
-                persistedPolicy?.Delete();
                 if (persistedPolicy is { IsDefaultLocation: true })
                 {
-                    PersistedPolicyStore.TryConfigureServiceStartup(false);
+                    startupAuto = false;
                 }
 
                 SignalWakeup();
@@ -157,8 +170,15 @@ public sealed partial class GlobalEngine(
                 return Snapshot(87);
             }
 
-            return Snapshot();
+            response = Snapshot();
         }
+
+        if (shouldPersist)
+        {
+            ApplyPersistence(persistenceRevision, policyToSave, shouldDelete, startupAuto);
+        }
+
+        return response;
     }
 
     public async Task<GlobalSpoofResponse> HandleAsync(GlobalSpoofRequest request, CancellationToken cancellationToken)
@@ -335,8 +355,14 @@ public sealed partial class GlobalEngine(
         return ProcessClassification.FullSpoof;
     }
 
+    public Task<NativeBrokerInjectResponse> HandleBrokerRequestAsync(
+        NativeBrokerInjectRequest request,
+        CancellationToken cancellationToken) =>
+        HandleBrokerRequestAsync(request, 0u, cancellationToken);
+
     public async Task<NativeBrokerInjectResponse> HandleBrokerRequestAsync(
         NativeBrokerInjectRequest request,
+        uint clientProcessId,
         CancellationToken cancellationToken)
     {
         GlobalSpoofPolicy? policy;
@@ -352,13 +378,40 @@ public sealed partial class GlobalEngine(
             return CreateBrokerResponse(0u, GlobalProtocolConstants.BrokerModeSkip);
         }
 
+        if (clientProcessId <= 4u)
+        {
+            return CreateBrokerResponse(5u, GlobalProtocolConstants.BrokerModeSkip);
+        }
+
+        if (request.CreatedFileTime == 0ul)
+        {
+            return CreateBrokerResponse(6u, GlobalProtocolConstants.BrokerModeSkip);
+        }
+
         try
         {
+            int clientSessionId;
+            try
+            {
+                using var clientProcess = Process.GetProcessById((int)clientProcessId);
+                clientSessionId = clientProcess.SessionId;
+            }
+            catch (Exception exception) when (exception is ArgumentException or Win32Exception or InvalidOperationException or NotSupportedException)
+            {
+                return CreateBrokerResponse(5u, GlobalProtocolConstants.BrokerModeSkip);
+            }
+
             using var process = Process.GetProcessById((int)request.ProcessId);
             var created = process.StartTime.ToFileTimeUtc();
-            if (request.CreatedFileTime != 0ul && (ulong)created != request.CreatedFileTime)
+            if ((ulong)created != request.CreatedFileTime)
             {
                 return CreateBrokerResponse(6u, GlobalProtocolConstants.BrokerModeSkip);
+            }
+
+            var sessionId = process.SessionId;
+            if (clientSessionId != 0 && clientSessionId != sessionId)
+            {
+                return CreateBrokerResponse(5u, GlobalProtocolConstants.BrokerModeSkip);
             }
 
             var path = TryGetProcessImagePath(process);
@@ -367,22 +420,20 @@ public sealed partial class GlobalEngine(
                 return CreateBrokerResponse(0u, GlobalProtocolConstants.BrokerModeSkip);
             }
 
-            var sessionId = process.SessionId;
             var classification = ClassifyProcess(path, sessionId, created, policy, isAlreadyActive: false, ignoreIncludeExisting: true);
             if (classification == ProcessClassification.Skip)
             {
                 return CreateBrokerResponse(0u, GlobalProtocolConstants.BrokerModeSkip);
             }
 
-            var launcherOnly = classification == ProcessClassification.LauncherOnly ||
-                request.DesiredMode == GlobalProtocolConstants.BrokerModeLauncherOnly;
+            var launcherOnly = classification == ProcessClassification.LauncherOnly;
             var targetProfile = launcherOnly ? policy.Profile : ResolveProfileForProcess(path, policy);
             if (targetProfile is null)
             {
                 return CreateBrokerResponse(0u, GlobalProtocolConstants.BrokerModeSkip);
             }
 
-            var isIfeo = !launcherOnly && request.ParentProcessId > 4u && IsHelperParentProcess((int)request.ParentProcessId);
+            var isIfeo = !launcherOnly && IsHelperParentProcess((int)clientProcessId);
             var captureMode = launcherOnly
                 ? GlobalCaptureMode.LauncherOnly
                 : isIfeo
@@ -393,21 +444,34 @@ public sealed partial class GlobalEngine(
             var state = new GlobalProcessState(key.Item1, key.Item2, path, 0, false, captureMode);
             var error = await ExecuteTargetAsync(state, targetProfile, launcherOnly, cancellationToken).ConfigureAwait(false);
 
+            var stale = false;
             lock (_sync)
             {
-                _attempts[key] = revision;
-                _lastAttempt[key] = Environment.TickCount64;
+                if (_policy is null || _revision != revision)
+                {
+                    stale = true;
+                }
+                else
+                {
+                    RecordAttemptOutcomeLocked(key, revision, error, eligible: true);
+
+                    _states[key] = state with
+                    {
+                        Error = error,
+                        Active = error == 0,
+                        CaptureMode = captureMode
+                    };
+                }
+            }
+
+            if (stale)
+            {
                 if (error == 0)
                 {
-                    _renewed[key] = Environment.TickCount64;
+                    SignalWakeup();
                 }
 
-                _states[key] = state with
-                {
-                    Error = error,
-                    Active = error == 0,
-                    CaptureMode = captureMode
-                };
+                return CreateBrokerResponse(0u, GlobalProtocolConstants.BrokerModeSkip);
             }
 
             var appliedMode = error == 0
@@ -723,16 +787,29 @@ public sealed partial class GlobalEngine(
             var state = previous ?? new GlobalProcessState(key.Id, key.Item2, path, 0, false, captureMode);
             var error = await ExecuteTargetAsync(state, targetProfile, launcherOnly, cancellationToken).ConfigureAwait(false);
 
+            var shouldWake = false;
             lock (_sync)
             {
-                RecordAttemptOutcomeLocked(key, revision, error, eligible: true);
-
-                _states[key] = state with
+                if (_policy is null || _revision != revision)
                 {
-                    Error = error,
-                    Active = error == 0 || state.Active,
-                    CaptureMode = captureMode
-                };
+                    shouldWake = error == 0;
+                }
+                else
+                {
+                    RecordAttemptOutcomeLocked(key, revision, error, eligible: true);
+
+                    _states[key] = state with
+                    {
+                        Error = error,
+                        Active = error == 0 || state.Active,
+                        CaptureMode = captureMode
+                    };
+                }
+            }
+
+            if (shouldWake)
+            {
+                SignalWakeup();
             }
         }
         catch (Exception exception) when (exception is ArgumentException or Win32Exception or InvalidOperationException or NotSupportedException or IOException)
@@ -934,6 +1011,34 @@ public sealed partial class GlobalEngine(
         {
         }
     }
+
+    private void ApplyPersistence(long revision, GlobalSpoofPolicy? policyToSave, bool shouldDelete, bool? startupAuto)
+    {
+        lock (_persistenceSync)
+        {
+            if (revision <= _lastPersistedRevision)
+            {
+                return;
+            }
+
+            _lastPersistedRevision = revision;
+            if (policyToSave is not null)
+            {
+                TrySavePersistedPolicy(policyToSave);
+            }
+            else if (shouldDelete)
+            {
+                persistedPolicy?.Delete();
+            }
+
+            if (startupAuto is { } auto)
+            {
+                PersistedPolicyStore.TryConfigureServiceStartup(auto);
+            }
+        }
+    }
+
+    private static string NormalizePolicyPath(string path) => path.Replace('/', '\\');
 
     private void TrySavePersistedPolicy(GlobalSpoofPolicy policy)
     {

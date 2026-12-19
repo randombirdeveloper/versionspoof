@@ -84,6 +84,11 @@ public sealed class NativeProcessController(ISpoofLauncher launcher)
             }
         }
 
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return 1460;
+        }
+
         using var process = Process.Start(start);
         if (process is null)
         {
