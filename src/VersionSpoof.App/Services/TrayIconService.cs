@@ -1,6 +1,7 @@
 using System.Runtime.InteropServices;
 using System.Windows.Interop;
 using VersionSpoof.Core.Interfaces;
+using VersionSpoof.Core.Models;
 
 namespace VersionSpoof.App.Services;
 
@@ -10,6 +11,7 @@ public sealed unsafe partial class TrayIconService : IDisposable
     private const int WmNull = 0x0000;
     private const int WmApp = 0x8000;
     private const int TrayCallbackMessage = WmApp + 0x201;
+    private const int WmLButtonUp = 0x0202;
     private const int WmLButtonDblClk = 0x0203;
     private const int WmRButtonUp = 0x0205;
     private const int WmContextMenu = 0x007B;
@@ -27,6 +29,8 @@ public sealed unsafe partial class TrayIconService : IDisposable
     private const int IdiApplication = 32512;
 
     private const uint MfString = 0x00000000u;
+    private const uint MfChecked = 0x00000008u;
+    private const uint MfPopup = 0x00000010u;
     private const uint MfSeparator = 0x00000800u;
 
     private const uint TpmRightButton = 0x0002u;
@@ -37,6 +41,12 @@ public sealed unsafe partial class TrayIconService : IDisposable
     private const uint CmdToggleGlobal = 2u;
     private const uint CmdRefresh = 3u;
     private const uint CmdExit = 4u;
+    private const uint CmdQuickPanel = 5u;
+    private const uint CmdMinimizeToTray = 6u;
+    private const uint CmdCloseAsk = 10u;
+    private const uint CmdCloseMinimize = 11u;
+    private const uint CmdCloseExit = 12u;
+    private const uint CmdPresetBase = 100u;
 
     private readonly ILocalizationService _localization;
     private readonly uint _taskbarCreatedMessage;
@@ -46,6 +56,10 @@ public sealed unsafe partial class TrayIconService : IDisposable
     private bool _isVisible;
     private bool _globalEnabled;
     private string? _customTooltip;
+    private bool _mainWindowVisible = true;
+    private CloseBehavior _closeBehavior = CloseBehavior.Ask;
+    private string _activePresetId = string.Empty;
+    private (string Id, string Label)[] _presets = [];
     private bool _disposed;
 
     public TrayIconService(ILocalizationService localization)
@@ -57,8 +71,12 @@ public sealed unsafe partial class TrayIconService : IDisposable
     }
 
     public event EventHandler? OpenRequested;
+    public event EventHandler? QuickPanelRequested;
+    public event EventHandler? MinimizeToTrayRequested;
     public event EventHandler? ToggleGlobalRequested;
     public event EventHandler? RefreshStatusRequested;
+    public event EventHandler<string>? PresetSelected;
+    public event EventHandler<CloseBehavior>? CloseBehaviorChanged;
     public event EventHandler? ExitRequested;
 
     public bool IsGlobalEnabled => _globalEnabled;
@@ -106,6 +124,21 @@ public sealed unsafe partial class TrayIconService : IDisposable
         {
             _ = ApplyNotifyIcon(NimModify);
         }
+    }
+
+    public void UpdateContextState(bool mainWindowVisible, CloseBehavior closeBehavior)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        _mainWindowVisible = mainWindowVisible;
+        _closeBehavior = closeBehavior;
+    }
+
+    public void UpdatePresets(IReadOnlyList<(string Id, string Label)> presets, string activePresetId)
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        ArgumentNullException.ThrowIfNull(presets);
+        _presets = [.. presets];
+        _activePresetId = activePresetId ?? string.Empty;
     }
 
     public void Dispose()
@@ -239,6 +272,13 @@ public sealed unsafe partial class TrayIconService : IDisposable
         if (msg == TrayCallbackMessage)
         {
             var notification = (int)(lParam & 0xFFFF);
+            if (notification == WmLButtonUp)
+            {
+                handled = true;
+                QuickPanelRequested?.Invoke(this, EventArgs.Empty);
+                return 0;
+            }
+
             if (notification == WmLButtonDblClk)
             {
                 handled = true;
@@ -274,18 +314,70 @@ public sealed unsafe partial class TrayIconService : IDisposable
             return;
         }
 
+        nint presetMenu = 0;
+        nint closeBehaviorMenu = 0;
+        var presetMenuAttached = false;
+        var closeBehaviorMenuAttached = false;
+        var presetCount = Math.Min(_presets.Length, 32);
+
         uint selectedCommand;
         try
         {
             _ = AppendMenuW(menu, MfString, CmdOpen, _localization.GetString("Tray_Open"));
+            _ = AppendMenuW(menu, MfString, CmdQuickPanel, _localization.GetString("Tray_QuickPanel"));
+            if (_mainWindowVisible)
+            {
+                _ = AppendMenuW(menu, MfString, CmdMinimizeToTray, _localization.GetString("Tray_MinimizeToTrayNow"));
+            }
+
+            _ = AppendMenuW(menu, MfSeparator, 0u, null);
             _ = AppendMenuW(
                 menu,
-                MfString,
+                MfString | (_globalEnabled ? MfChecked : 0u),
                 CmdToggleGlobal,
                 _localization.GetString(_globalEnabled ? "Global_Disable" : "Global_Enable"));
             _ = AppendMenuW(menu, MfString, CmdRefresh, _localization.GetString("Global_Refresh"));
+
+            if (presetCount > 0)
+            {
+                presetMenu = CreatePopupMenu();
+                if (presetMenu != 0)
+                {
+                    for (var i = 0; i < presetCount; i++)
+                    {
+                        var preset = _presets[i];
+                        var flags = MfString | (string.Equals(preset.Id, _activePresetId, StringComparison.OrdinalIgnoreCase) ? MfChecked : 0u);
+                        _ = AppendMenuW(presetMenu, flags, CmdPresetBase + (uint)i, preset.Label);
+                    }
+
+                    presetMenuAttached = AppendMenuW(menu, MfPopup, (nuint)presetMenu, _localization.GetString("Tray_PresetsMenu"));
+                }
+            }
+
+            closeBehaviorMenu = CreatePopupMenu();
+            if (closeBehaviorMenu != 0)
+            {
+                _ = AppendMenuW(
+                    closeBehaviorMenu,
+                    MfString | (_closeBehavior == CloseBehavior.Ask ? MfChecked : 0u),
+                    CmdCloseAsk,
+                    _localization.GetString("Tray_Close_Ask"));
+                _ = AppendMenuW(
+                    closeBehaviorMenu,
+                    MfString | (_closeBehavior == CloseBehavior.MinimizeToTray ? MfChecked : 0u),
+                    CmdCloseMinimize,
+                    _localization.GetString("Tray_Close_Minimize"));
+                _ = AppendMenuW(
+                    closeBehaviorMenu,
+                    MfString | (_closeBehavior == CloseBehavior.ExitCompletely ? MfChecked : 0u),
+                    CmdCloseExit,
+                    _localization.GetString("Tray_Close_Exit"));
+
+                closeBehaviorMenuAttached = AppendMenuW(menu, MfPopup, (nuint)closeBehaviorMenu, _localization.GetString("Tray_CloseBehaviorLabel"));
+            }
+
             _ = AppendMenuW(menu, MfSeparator, 0u, null);
-            _ = AppendMenuW(menu, MfString, CmdExit, _localization.GetString("Tray_Exit"));
+            _ = AppendMenuW(menu, MfString, CmdExit, _localization.GetString("Tray_ExitCompletely"));
 
             _ = GetCursorPos(out var cursor);
             _ = SetForegroundWindow(_hwndSource.Handle);
@@ -300,6 +392,16 @@ public sealed unsafe partial class TrayIconService : IDisposable
         }
         finally
         {
+            if (!presetMenuAttached && presetMenu != 0)
+            {
+                _ = DestroyMenu(presetMenu);
+            }
+
+            if (!closeBehaviorMenuAttached && closeBehaviorMenu != 0)
+            {
+                _ = DestroyMenu(closeBehaviorMenu);
+            }
+
             _ = DestroyMenu(menu);
         }
 
@@ -308,14 +410,35 @@ public sealed unsafe partial class TrayIconService : IDisposable
             case CmdOpen:
                 OpenRequested?.Invoke(this, EventArgs.Empty);
                 break;
+            case CmdQuickPanel:
+                QuickPanelRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            case CmdMinimizeToTray:
+                MinimizeToTrayRequested?.Invoke(this, EventArgs.Empty);
+                break;
             case CmdToggleGlobal:
                 ToggleGlobalRequested?.Invoke(this, EventArgs.Empty);
                 break;
             case CmdRefresh:
                 RefreshStatusRequested?.Invoke(this, EventArgs.Empty);
                 break;
+            case CmdCloseAsk:
+                CloseBehaviorChanged?.Invoke(this, CloseBehavior.Ask);
+                break;
+            case CmdCloseMinimize:
+                CloseBehaviorChanged?.Invoke(this, CloseBehavior.MinimizeToTray);
+                break;
+            case CmdCloseExit:
+                CloseBehaviorChanged?.Invoke(this, CloseBehavior.ExitCompletely);
+                break;
             case CmdExit:
                 ExitRequested?.Invoke(this, EventArgs.Empty);
+                break;
+            default:
+                if (selectedCommand >= CmdPresetBase && selectedCommand < CmdPresetBase + (uint)presetCount)
+                {
+                    PresetSelected?.Invoke(this, _presets[selectedCommand - CmdPresetBase].Id);
+                }
                 break;
         }
     }

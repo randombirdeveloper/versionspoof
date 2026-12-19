@@ -387,5 +387,21 @@
   "Global_CompatLayerApplied": "Capa de compatibilidad ({0}) aplicada a {1}. Reinicie la aplicación para que surta efecto.",
   "Global_CompatLayerUnsupportedProfile": "Las capas de compatibilidad de Windows solo admiten perfiles de Windows 8 y anteriores (p. ej., Windows 8.1 o Windows 7 SP1).",
   "Global_CompatLayerError": "No se pudo actualizar la capa de compatibilidad de Windows: {0}",
-  "Global_OnlyMatchingRulesHint": "Recomendado para evitar analizar aplicaciones protegidas del sistema o Store; solo afecta a las apps con reglas."
+  "Global_OnlyMatchingRulesHint": "Recomendado para evitar analizar aplicaciones protegidas del sistema o Store; solo afecta a las apps con reglas.",
+  "Tray_QuickPanel": "Panel rápido (Modo compacto)",
+  "Tray_MinimizeToTrayNow": "Minimizar a la bandeja del sistema",
+  "Tray_AlwaysShowIcon": "Mantener el icono visible en la bandeja del sistema",
+  "Tray_PresetsMenu": "Perfil rápido",
+  "Tray_CloseBehaviorLabel": "Al cerrar la ventana",
+  "Tray_Close_Ask": "Preguntar siempre",
+  "Tray_Close_Minimize": "Minimizar a la bandeja (MinTray)",
+  "Tray_Close_Exit": "Salir por completo",
+  "Tray_ExitCompletely": "Salir por completo",
+  "ClosePrompt_Title": "¿Cerrar VersionSpoof?",
+  "ClosePrompt_Message": "Mantenga VersionSpoof en la bandeja del sistema (MinTray) para un acceso rápido o cierre la aplicación por completo.",
+  "ClosePrompt_Remember": "Recordar mi elección",
+  "ClosePrompt_Cancel": "Cancelar",
+  "Tray_Mini_GlobalSection": "Modo global",
+  "Tray_Mini_ActiveProfile": "Perfil activo",
+  "Tray_Mini_OpenFull": "Abrir ventana completa"
 }

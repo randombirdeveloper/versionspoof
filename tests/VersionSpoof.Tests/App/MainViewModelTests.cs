@@ -741,6 +741,41 @@ public sealed class MainViewModelTests
         Assert.Equal("Success", vm.StatusKind);
     }
 
+    [Fact]
+    public void CloseBehaviorAndAlwaysShowTrayIconPersistAndSyncMinimizeToTray()
+    {
+        var vm = CreateViewModel("en");
+
+        Assert.Equal(CloseBehavior.Ask, vm.CloseBehavior);
+        Assert.True(vm.AlwaysShowTrayIcon);
+        Assert.False(vm.MinimizeToTray);
+
+        vm.CloseBehavior = CloseBehavior.MinimizeToTray;
+        Assert.True(vm.MinimizeToTray);
+
+        vm.CloseBehavior = CloseBehavior.ExitCompletely;
+        Assert.False(vm.MinimizeToTray);
+
+        vm.AlwaysShowTrayIcon = false;
+
+        var saved = _repository.LoadSettings();
+        Assert.Equal(CloseBehavior.ExitCompletely, saved.CloseBehavior);
+        Assert.False(saved.AlwaysShowTrayIcon);
+        Assert.False(saved.MinimizeToTray);
+    }
+
+    [Fact]
+    public void SelectPresetByIdSwitchesActivePresetAndRejectsUnknownId()
+    {
+        var vm = CreateViewModel("en");
+
+        Assert.True(vm.SelectPresetById("win7_sp1"));
+        Assert.Equal("win7_sp1", vm.SelectedPreset?.Id);
+
+        Assert.False(vm.SelectPresetById("nonexistent"));
+        Assert.Equal("win7_sp1", vm.SelectedPreset?.Id);
+    }
+
     private sealed class FakeAppCompatLayerService : IAppCompatLayerService
     {
         private readonly Dictionary<string, string> _layers = new(StringComparer.OrdinalIgnoreCase);

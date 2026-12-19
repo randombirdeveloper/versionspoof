@@ -167,6 +167,8 @@ internal sealed class InMemoryProfileRepository : IProfileRepository, ISettingsR
         LastTargetPath = _settings.LastTargetPath,
         Theme = _settings.Theme,
         MinimizeToTray = _settings.MinimizeToTray,
+        CloseBehavior = _settings.CloseBehavior,
+        AlwaysShowTrayIcon = _settings.AlwaysShowTrayIcon,
         HideUnsupportedGlobalProcesses = _settings.HideUnsupportedGlobalProcesses
     };
 
@@ -179,6 +181,8 @@ internal sealed class InMemoryProfileRepository : IProfileRepository, ISettingsR
             LastTargetPath = settings.LastTargetPath,
             Theme = settings.Theme,
             MinimizeToTray = settings.MinimizeToTray,
+            CloseBehavior = settings.CloseBehavior,
+            AlwaysShowTrayIcon = settings.AlwaysShowTrayIcon,
             HideUnsupportedGlobalProcesses = settings.HideUnsupportedGlobalProcesses
         };
     }

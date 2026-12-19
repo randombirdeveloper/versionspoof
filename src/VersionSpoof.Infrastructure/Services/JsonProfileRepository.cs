@@ -142,6 +142,8 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
                 LastTargetPath = store.Settings.LastTargetPath,
                 Theme = store.Settings.Theme,
                 MinimizeToTray = store.Settings.MinimizeToTray,
+                CloseBehavior = store.Settings.CloseBehavior,
+                AlwaysShowTrayIcon = store.Settings.AlwaysShowTrayIcon,
                 HideUnsupportedGlobalProcesses = store.Settings.HideUnsupportedGlobalProcesses
             };
         }
@@ -159,6 +161,8 @@ public sealed class JsonProfileRepository : IProfileRepository, ISettingsReposit
                 LastTargetPath = settings.LastTargetPath,
                 Theme = settings.Theme,
                 MinimizeToTray = settings.MinimizeToTray,
+                CloseBehavior = settings.CloseBehavior,
+                AlwaysShowTrayIcon = settings.AlwaysShowTrayIcon,
                 HideUnsupportedGlobalProcesses = settings.HideUnsupportedGlobalProcesses
             };
             WriteStore(store);

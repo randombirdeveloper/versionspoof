@@ -105,6 +105,8 @@ public sealed class MainViewModel : ObservableObject
     private bool _isGlobalModeEnabled;
     private bool _isContextMenuInstalled;
     private bool _minimizeToTray;
+    private CloseBehavior _closeBehavior = CloseBehavior.Ask;
+    private bool _alwaysShowTrayIcon = true;
     private bool _hideUnsupportedGlobalProcesses = true;
     private bool _cleanupRemoveService;
     private bool _cleanupRemoveContextMenu;
@@ -234,6 +236,46 @@ public sealed class MainViewModel : ObservableObject
         set
         {
             if (SetProperty(ref _minimizeToTray, value))
+            {
+                if (value)
+                {
+                    CloseBehavior = CloseBehavior.MinimizeToTray;
+                }
+                else if (CloseBehavior == CloseBehavior.MinimizeToTray)
+                {
+                    CloseBehavior = CloseBehavior.ExitCompletely;
+                }
+                else
+                {
+                    PersistSettings();
+                }
+            }
+        }
+    }
+    public CloseBehavior CloseBehavior
+    {
+        get => _closeBehavior;
+        set
+        {
+            if (SetProperty(ref _closeBehavior, value))
+            {
+                var minimize = value == CloseBehavior.MinimizeToTray;
+                if (_minimizeToTray != minimize)
+                {
+                    _minimizeToTray = minimize;
+                    OnPropertyChanged(nameof(MinimizeToTray));
+                }
+
+                PersistSettings();
+            }
+        }
+    }
+    public bool AlwaysShowTrayIcon
+    {
+        get => _alwaysShowTrayIcon;
+        set
+        {
+            if (SetProperty(ref _alwaysShowTrayIcon, value))
             {
                 PersistSettings();
             }
@@ -487,7 +529,11 @@ public sealed class MainViewModel : ObservableObject
 
         var settings = _settingsRepository.LoadSettings();
         _themeService.ApplyTheme(settings.Theme);
-        _minimizeToTray = settings.MinimizeToTray;
+        _closeBehavior = settings.CloseBehavior == CloseBehavior.Ask && settings.MinimizeToTray
+            ? CloseBehavior.MinimizeToTray
+            : settings.CloseBehavior;
+        _minimizeToTray = _closeBehavior == CloseBehavior.MinimizeToTray || settings.MinimizeToTray;
+        _alwaysShowTrayIcon = settings.AlwaysShowTrayIcon;
         _hideUnsupportedGlobalProcesses = settings.HideUnsupportedGlobalProcesses;
         _isContextMenuInstalled = shellContextMenu?.IsInstalled() ?? false;
         if (globalStatusReader is not null && globalStatusReader.TryReadLiveEnabled(out var liveEnabled) && liveEnabled)
@@ -2228,6 +2274,18 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    public bool SelectPresetById(string presetId)
+    {
+        var match = Presets.FirstOrDefault(p => string.Equals(p.Id, presetId, StringComparison.OrdinalIgnoreCase));
+        if (match is null)
+        {
+            return false;
+        }
+
+        SelectedPreset = match;
+        return true;
+    }
+
     private void PersistSettings()
     {
         _settingsRepository.SaveSettings(new AppSettings
@@ -2237,6 +2295,8 @@ public sealed class MainViewModel : ObservableObject
             LastTargetPath = TargetPath.Trim(),
             Theme = _themeService.CurrentTheme,
             MinimizeToTray = MinimizeToTray,
+            CloseBehavior = CloseBehavior,
+            AlwaysShowTrayIcon = AlwaysShowTrayIcon,
             HideUnsupportedGlobalProcesses = HideUnsupportedGlobalProcesses
         });
     }

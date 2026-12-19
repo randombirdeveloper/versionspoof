@@ -387,5 +387,21 @@
   "Global_CompatLayerApplied": "{1} için Windows uyumluluk katmanı ({0}) uygulandı. Etkili olması için uygulamayı yeniden başlatın.",
   "Global_CompatLayerUnsupportedProfile": "Windows uyumluluk katmanı yalnızca Windows 8 ve öncesi profilleri destekler (örn. Windows 8.1 veya Windows 7 SP1).",
   "Global_CompatLayerError": "Windows uyumluluk katmanı güncellenemedi: {0}",
-  "Global_OnlyMatchingRulesHint": "Korumalı sistem ve Store süreçlerini taramaktan kaçınmak için önerilir; yalnızca Uygulama Bazlı Profil Kurallarındaki uygulamaları hedefler."
+  "Global_OnlyMatchingRulesHint": "Korumalı sistem ve Store süreçlerini taramaktan kaçınmak için önerilir; yalnızca Uygulama Bazlı Profil Kurallarındaki uygulamaları hedefler.",
+  "Tray_QuickPanel": "Hızlı Panel (Yarı Açık Mod)",
+  "Tray_MinimizeToTrayNow": "Sistem Tepsisine Küçült",
+  "Tray_AlwaysShowIcon": "Sistem tepsisinde simgeyi her zaman göster",
+  "Tray_PresetsMenu": "Hızlı Profil",
+  "Tray_CloseBehaviorLabel": "Pencere kapatıldığında",
+  "Tray_Close_Ask": "Her zaman sor",
+  "Tray_Close_Minimize": "Tepsiye küçült (MinTray)",
+  "Tray_Close_Exit": "Tamamen kapat",
+  "Tray_ExitCompletely": "Tamamen Kapat",
+  "ClosePrompt_Title": "VersionSpoof kapatılsın mı?",
+  "ClosePrompt_Message": "Hızlı erişim için VersionSpoof'u sistem tepsisinde (MinTray) açık tutabilir veya uygulamayı tamamen kapatabilirsiniz.",
+  "ClosePrompt_Remember": "Seçimimi hatırla",
+  "ClosePrompt_Cancel": "İptal",
+  "Tray_Mini_GlobalSection": "Genel Mod",
+  "Tray_Mini_ActiveProfile": "Aktif Profil",
+  "Tray_Mini_OpenFull": "Tam Pencereyi Aç"
 }

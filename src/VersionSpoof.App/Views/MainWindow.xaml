@@ -2,6 +2,7 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:controls="clr-namespace:VersionSpoof.App.Controls"
+        xmlns:models="clr-namespace:VersionSpoof.Core.Models;assembly=VersionSpoof.Core"
         Title="{Binding Loc[App_Title]}"
         Icon="/VersionSpoof;component/Assets/VersionSpoof.ico"
         Width="1000"
@@ -999,15 +1000,45 @@
                                     <Grid>
                                         <Grid.ColumnDefinitions>
                                             <ColumnDefinition Width="*" />
+                                            <ColumnDefinition Width="Auto" MinWidth="220" />
+                                        </Grid.ColumnDefinitions>
+                                        <TextBlock Grid.Column="0" Text="{Binding Loc[Tray_CloseBehaviorLabel]}"
+                                                   Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5"
+                                                   TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
+                                        <ComboBox Grid.Column="1" Style="{StaticResource ModernComboBoxStyle}"
+                                                  SelectedValuePath="Tag"
+                                                  SelectedValue="{Binding CloseBehavior, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding Loc[Tray_CloseBehaviorLabel]}">
+                                            <ComboBoxItem Content="{Binding Loc[Tray_Close_Ask]}"
+                                                          Tag="{x:Static models:CloseBehavior.Ask}" />
+                                            <ComboBoxItem Content="{Binding Loc[Tray_Close_Minimize]}"
+                                                          Tag="{x:Static models:CloseBehavior.MinimizeToTray}" />
+                                            <ComboBoxItem Content="{Binding Loc[Tray_Close_Exit]}"
+                                                          Tag="{x:Static models:CloseBehavior.ExitCompletely}" />
+                                        </ComboBox>
+                                    </Grid>
+                                    <Grid Margin="0,10,0,0">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="*" />
                                             <ColumnDefinition Width="Auto" />
                                         </Grid.ColumnDefinitions>
-                                        <TextBlock Grid.Column="0" Text="{Binding Loc[Tray_MinimizeOnClose]}"
+                                        <TextBlock Grid.Column="0" Text="{Binding Loc[Tray_AlwaysShowIcon]}"
                                                    Foreground="{DynamicResource TextPrimaryBrush}" FontSize="12.5"
                                                    TextWrapping="Wrap" VerticalAlignment="Center" Margin="0,0,12,0" />
                                         <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}"
-                                                  IsChecked="{Binding MinimizeToTray, Mode=TwoWay}"
-                                                  AutomationProperties.Name="{Binding Loc[Tray_MinimizeOnClose]}" />
+                                                  IsChecked="{Binding AlwaysShowTrayIcon, Mode=TwoWay}"
+                                                  AutomationProperties.Name="{Binding Loc[Tray_AlwaysShowIcon]}" />
                                     </Grid>
+                                    <WrapPanel Margin="0,10,0,0">
+                                        <Button Style="{StaticResource SecondaryButtonStyle}" Margin="0,0,8,0"
+                                                Content="{Binding Loc[Tray_MinimizeToTrayNow]}"
+                                                Click="OnMinimizeToTrayClick"
+                                                AutomationProperties.Name="{Binding Loc[Tray_MinimizeToTrayNow]}" />
+                                        <Button Style="{StaticResource DangerButtonStyle}"
+                                                Content="{Binding Loc[Tray_ExitCompletely]}"
+                                                Click="OnExitCompletelyClick"
+                                                AutomationProperties.Name="{Binding Loc[Tray_ExitCompletely]}" />
+                                    </WrapPanel>
                                     <Border Height="1" Background="{DynamicResource BorderSubtleBrush}" Margin="0,10" />
                                     <DockPanel>
                                         <WrapPanel DockPanel.Dock="Right" VerticalAlignment="Center" Margin="12,0,0,0">

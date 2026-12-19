@@ -18,6 +18,7 @@ public partial class MainWindow : Window
     private readonly TrayIconService _trayIcon;
     private bool _scrollPending;
     private bool _isExplicitExit;
+    private TrayMiniWindow? _trayMiniWindow;
 
     public MainWindow(
         MainViewModel viewModel,
@@ -33,11 +34,19 @@ public partial class MainWindow : Window
         InitializeComponent();
         DataContext = viewModel;
 
-        _trayIcon.UpdateStatus(viewModel.IsGlobalModeEnabled);
         _trayIcon.OpenRequested += OnTrayOpenRequested;
+        _trayIcon.QuickPanelRequested += OnTrayQuickPanelRequested;
+        _trayIcon.MinimizeToTrayRequested += OnTrayMinimizeToTrayRequested;
         _trayIcon.ToggleGlobalRequested += OnTrayToggleGlobalRequested;
         _trayIcon.RefreshStatusRequested += OnTrayRefreshStatusRequested;
+        _trayIcon.PresetSelected += OnTrayPresetSelected;
+        _trayIcon.CloseBehaviorChanged += OnTrayCloseBehaviorChanged;
         _trayIcon.ExitRequested += OnTrayExitRequested;
+        SyncTrayState();
+        if (_viewModel.AlwaysShowTrayIcon)
+        {
+            _trayIcon.Show();
+        }
 
         viewModel.LogEntries.CollectionChanged += OnLogEntriesChanged;
         viewModel.PropertyChanged += OnViewModelPropertyChanged;
@@ -62,42 +71,177 @@ public partial class MainWindow : Window
         _windowChromeService.ApplyWindowChrome(this, theme);
     }
 
+    private void SyncTrayState()
+    {
+        _trayIcon.UpdateStatus(_viewModel.IsGlobalModeEnabled);
+        _trayIcon.UpdateContextState(IsVisible, _viewModel.CloseBehavior);
+        _trayIcon.UpdatePresets(
+            _viewModel.Presets
+                .Where(p => !string.Equals(p.Id, "custom", StringComparison.OrdinalIgnoreCase))
+                .Select(p => (p.Id, p.DisplayName))
+                .ToArray(),
+            _viewModel.SelectedPreset?.Id ?? string.Empty);
+    }
+
     private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(MainViewModel.IsGlobalModeEnabled))
+        if (e.PropertyName is nameof(MainViewModel.IsGlobalModeEnabled)
+            or nameof(MainViewModel.CloseBehavior)
+            or nameof(MainViewModel.SelectedPreset))
         {
-            _trayIcon.UpdateStatus(_viewModel.IsGlobalModeEnabled);
+            SyncTrayState();
+        }
+        else if (e.PropertyName == nameof(MainViewModel.AlwaysShowTrayIcon))
+        {
+            if (_viewModel.AlwaysShowTrayIcon)
+            {
+                _trayIcon.Show();
+            }
+            else if (IsVisible)
+            {
+                _trayIcon.Hide();
+            }
         }
     }
 
     private void OnLanguageChanged(object? sender, EventArgs e)
     {
-        _trayIcon.UpdateStatus(_viewModel.IsGlobalModeEnabled);
+        SyncTrayState();
+    }
+
+    private void MinimizeWindowToTray()
+    {
+        _trayMiniWindow?.Hide();
+        Hide();
+        _trayIcon.UpdateContextState(false, _viewModel.CloseBehavior);
+        _trayIcon.Show();
+    }
+
+    private void RestoreFullWindow()
+    {
+        _trayMiniWindow?.Hide();
+        Show();
+        if (WindowState == WindowState.Minimized)
+        {
+            WindowState = WindowState.Normal;
+        }
+        Activate();
+        _trayIcon.UpdateContextState(true, _viewModel.CloseBehavior);
+        if (!_viewModel.AlwaysShowTrayIcon)
+        {
+            _trayIcon.Hide();
+        }
+    }
+
+    private void EnsureTrayMiniWindow()
+    {
+        if (_trayMiniWindow is not null)
+        {
+            return;
+        }
+
+        _trayMiniWindow = new TrayMiniWindow(_viewModel);
+        _trayMiniWindow.OpenFullWindowRequested += (_, _) => RestoreFullWindow();
+        _trayMiniWindow.ExitRequested += (_, _) => OnTrayExitRequested(this, EventArgs.Empty);
     }
 
     private void OnWindowClosing(object? sender, CancelEventArgs e)
     {
-        if (!_isExplicitExit && _viewModel.MinimizeToTray)
+        if (_isExplicitExit)
         {
-            e.Cancel = true;
-            Hide();
-            _trayIcon.UpdateStatus(_viewModel.IsGlobalModeEnabled);
-            _trayIcon.Show();
+            _trayMiniWindow?.Close();
+            _trayIcon.Hide();
+            return;
+        }
+
+        switch (_viewModel.CloseBehavior)
+        {
+            case CloseBehavior.MinimizeToTray:
+                e.Cancel = true;
+                MinimizeWindowToTray();
+                return;
+            case CloseBehavior.ExitCompletely:
+                _trayMiniWindow?.Close();
+                _trayIcon.Hide();
+                return;
+            case CloseBehavior.Ask:
+                var prompt = new ClosePromptWindow(_viewModel) { Owner = this };
+                var accepted = prompt.ShowDialog();
+                if (accepted != true || prompt.Choice == ClosePromptChoice.Cancel)
+                {
+                    e.Cancel = true;
+                    return;
+                }
+
+                if (prompt.Choice == ClosePromptChoice.MinimizeToTray)
+                {
+                    if (prompt.RememberChoice)
+                    {
+                        _viewModel.CloseBehavior = CloseBehavior.MinimizeToTray;
+                    }
+
+                    e.Cancel = true;
+                    MinimizeWindowToTray();
+                    return;
+                }
+
+                if (prompt.RememberChoice)
+                {
+                    _viewModel.CloseBehavior = CloseBehavior.ExitCompletely;
+                }
+
+                _isExplicitExit = true;
+                _trayMiniWindow?.Close();
+                _trayIcon.Hide();
+                return;
         }
     }
 
     private void OnTrayOpenRequested(object? sender, EventArgs e)
     {
+        Dispatcher.Invoke(RestoreFullWindow);
+    }
+
+    private void OnTrayQuickPanelRequested(object? sender, EventArgs e)
+    {
         Dispatcher.Invoke(() =>
         {
-            _trayIcon.Hide();
-            Show();
-            if (WindowState == WindowState.Minimized)
+            EnsureTrayMiniWindow();
+            if (_trayMiniWindow!.IsVisible)
             {
-                WindowState = WindowState.Normal;
+                _trayMiniWindow.Hide();
             }
-            Activate();
+            else
+            {
+                _trayMiniWindow.ShowNearTray();
+            }
         });
+    }
+
+    private void OnTrayMinimizeToTrayRequested(object? sender, EventArgs e)
+    {
+        Dispatcher.Invoke(MinimizeWindowToTray);
+    }
+
+    private void OnTrayPresetSelected(object? sender, string presetId)
+    {
+        Dispatcher.Invoke(() => _viewModel.SelectPresetById(presetId));
+    }
+
+    private void OnTrayCloseBehaviorChanged(object? sender, CloseBehavior behavior)
+    {
+        Dispatcher.Invoke(() => _viewModel.CloseBehavior = behavior);
+    }
+
+    private void OnMinimizeToTrayClick(object sender, RoutedEventArgs e)
+    {
+        MinimizeWindowToTray();
+    }
+
+    private void OnExitCompletelyClick(object sender, RoutedEventArgs e)
+    {
+        _isExplicitExit = true;
+        Close();
     }
 
     private void OnTrayToggleGlobalRequested(object? sender, EventArgs e)
@@ -151,9 +295,14 @@ public partial class MainWindow : Window
         _viewModel.PropertyChanged -= OnViewModelPropertyChanged;
         _viewModel.LocalizationService.LanguageChanged -= OnLanguageChanged;
         _trayIcon.OpenRequested -= OnTrayOpenRequested;
+        _trayIcon.QuickPanelRequested -= OnTrayQuickPanelRequested;
+        _trayIcon.MinimizeToTrayRequested -= OnTrayMinimizeToTrayRequested;
         _trayIcon.ToggleGlobalRequested -= OnTrayToggleGlobalRequested;
         _trayIcon.RefreshStatusRequested -= OnTrayRefreshStatusRequested;
+        _trayIcon.PresetSelected -= OnTrayPresetSelected;
+        _trayIcon.CloseBehaviorChanged -= OnTrayCloseBehaviorChanged;
         _trayIcon.ExitRequested -= OnTrayExitRequested;
+        _trayMiniWindow?.Close();
         _trayIcon.Dispose();
     }
 

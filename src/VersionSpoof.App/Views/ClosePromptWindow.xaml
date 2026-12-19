@@ -1,0 +1,69 @@
+<Window x:Class="VersionSpoof.App.Views.ClosePromptWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="{Binding Loc[ClosePrompt_Title]}"
+        Width="440"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        TextOptions.TextFormattingMode="Display"
+        TextOptions.TextRenderingMode="ClearType"
+        Background="{DynamicResource BgCanvasBrush}"
+        Foreground="{DynamicResource TextPrimaryBrush}"
+        FontFamily="Segoe UI Variable Text, Segoe UI">
+    <Border Margin="16"
+            Padding="18"
+            CornerRadius="8"
+            Background="{DynamicResource BgCardBrush}"
+            BorderBrush="{DynamicResource BorderSubtleBrush}"
+            BorderThickness="1">
+        <StackPanel>
+            <TextBlock Text="{Binding Loc[ClosePrompt_Heading]}"
+                       FontSize="16"
+                       FontWeight="SemiBold"
+                       Foreground="{DynamicResource TextPrimaryBrush}"
+                       TextWrapping="Wrap" />
+
+            <TextBlock Margin="0,8,0,0"
+                       Text="{Binding Loc[ClosePrompt_Body]}"
+                       FontSize="13"
+                       Foreground="{DynamicResource TextSecondaryBrush}"
+                       TextWrapping="Wrap" />
+
+            <CheckBox x:Name="RememberCheckBox"
+                      Margin="0,14,0,0"
+                      Content="{Binding Loc[ClosePrompt_Remember]}"
+                      Foreground="{DynamicResource TextPrimaryBrush}" />
+
+            <Grid Margin="0,18,0,0">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="*" />
+                    <ColumnDefinition Width="Auto" />
+                    <ColumnDefinition Width="8" />
+                    <ColumnDefinition Width="Auto" />
+                </Grid.ColumnDefinitions>
+
+                <Button Grid.Column="0"
+                        Style="{StaticResource SecondaryButtonStyle}"
+                        IsCancel="True"
+                        Click="OnCancelClick"
+                        Content="{Binding Loc[ClosePrompt_Cancel]}" />
+
+                <Button Grid.Column="2"
+                        Style="{StaticResource DangerButtonStyle}"
+                        Click="OnExitClick"
+                        Content="{Binding Loc[ClosePrompt_Exit]}" />
+
+                <Button Grid.Column="4"
+                        Style="{StaticResource PrimaryButtonStyle}"
+                        IsDefault="True"
+                        Click="OnMinimizeClick"
+                        Content="{Binding Loc[ClosePrompt_Minimize]}" />
+            </Grid>
+        </StackPanel>
+    </Border>
+</Window>
