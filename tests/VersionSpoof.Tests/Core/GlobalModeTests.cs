@@ -452,5 +452,53 @@ public sealed class GlobalModeTests
         Assert.Equal("Missing service payload", response.ErrorDetail);
     }
 
+    [Fact]
+    public async Task BrokerRejectsInvalidClientProcessIdAndZeroCreatedFileTime()
+    {
+        using var engine = CreateEngine();
+        var enabled = engine.Handle(new("enable", new(new SpoofProfile(), 1, false, [])));
+        Assert.Equal(0, enabled.Error);
+
+        var request = new NativeBrokerInjectRequest
+        {
+            Size = 32u,
+            Version = GlobalProtocolConstants.BrokerVersion,
+            ProcessId = (uint)Environment.ProcessId,
+            ParentProcessId = 0u,
+            CreatedFileTime = 0ul,
+            DesiredMode = GlobalProtocolConstants.BrokerModeFullSpoof
+        };
+
+        var zeroClientResponse = await engine.HandleBrokerRequestAsync(request, 0u, CancellationToken.None);
+        Assert.Equal(5u, zeroClientResponse.Win32Error);
+        Assert.Equal(GlobalProtocolConstants.BrokerModeSkip, zeroClientResponse.AppliedMode);
+
+        var zeroCreatedResponse = await engine.HandleBrokerRequestAsync(request, (uint)Environment.ProcessId, CancellationToken.None);
+        Assert.Equal(6u, zeroCreatedResponse.Win32Error);
+        Assert.Equal(GlobalProtocolConstants.BrokerModeSkip, zeroCreatedResponse.AppliedMode);
+    }
+
+    [Fact]
+    public unsafe void SharedPolicyPublisherNormalizesForwardSlashesInExcludedPathsAndAppRules()
+    {
+        var mappingName = $@"Local\VersionSpoofPolicy_Test_{Guid.NewGuid():N}";
+        using var publisher = new SharedPolicyPublisher(mappingName, NullLogger<SharedPolicyPublisher>.Instance);
+        var policy = new GlobalSpoofPolicy(
+            new SpoofProfile { Build = 26200 },
+            1,
+            false,
+            ["C:/Tools/skip/app.exe"],
+            AppRules: [new GlobalAppRule("D:/Custom/legacy.exe", new SpoofProfile { Build = 7601 })]);
+
+        publisher.Publish(policy, @"C:\Program Files\VersionSpoof\Service\v1");
+
+        Assert.True(publisher.TryReadSnapshot(out var snapshot));
+        Assert.Equal(1u, snapshot.ExcludedCount);
+        Assert.Equal(@"C:\Tools\skip\app.exe", new string(snapshot.ExcludedPaths));
+        Assert.Equal(1u, snapshot.AppRuleCount);
+        var ruleEntry = snapshot.AppRules[0];
+        Assert.Equal(@"D:\Custom\legacy.exe", new string(ruleEntry.Target));
+    }
+
     private static GlobalEngine CreateEngine() => new(new NativeProcessController(new FakeSpoofLauncher()), NullLogger<GlobalEngine>.Instance);
 }

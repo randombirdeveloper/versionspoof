@@ -114,6 +114,43 @@ public sealed class JsonProfileRepositoryTests : IDisposable
         Assert.Equal(corruptPayload, File.ReadAllText(_storePath));
     }
 
+    [Fact]
+    public void NullStoreSectionsLoadSafelyWithoutThrowing()
+    {
+        File.WriteAllText(_storePath, "{\"Settings\": null, \"Profiles\": null}");
+        var repo = new JsonProfileRepository(_storePath);
+
+        Assert.Empty(repo.LoadProfiles());
+        var settings = repo.LoadSettings();
+        Assert.Equal(AppTheme.Dark, settings.Theme);
+    }
+
+    [Fact]
+    public void NullProfileEntryIsSkippedOnLoad()
+    {
+        File.WriteAllText(_storePath, "{\"Settings\": {}, \"Profiles\": [null]}");
+        var repo = new JsonProfileRepository(_storePath);
+
+        Assert.Empty(repo.LoadProfiles());
+    }
+
+    [Fact]
+    public void SaveGetAndDeleteTrimProfileNamesConsistently()
+    {
+        var repo = new JsonProfileRepository(_storePath);
+        repo.SaveProfile(new SpoofProfile
+        {
+            Name = "  TrimmedProfile  ",
+            Build = 26200
+        });
+
+        var loaded = Assert.Single(repo.LoadProfiles());
+        Assert.Equal("TrimmedProfile", loaded.Name);
+        Assert.NotNull(repo.GetProfile("  trimmedprofile "));
+        Assert.True(repo.DeleteProfile(" TRIMMEDPROFILE  "));
+        Assert.Empty(repo.LoadProfiles());
+    }
+
     public void Dispose()
     {
         try

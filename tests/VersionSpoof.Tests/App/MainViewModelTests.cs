@@ -1,3 +1,4 @@
+using System.IO;
 using VersionSpoof.App.Services;
 using VersionSpoof.App.ViewModels;
 using VersionSpoof.Core.Models;
@@ -565,6 +566,122 @@ public sealed class MainViewModelTests
         vm.AddGlobalAppRuleCommand.Execute(null);
         Assert.Empty(vm.GlobalAppRules);
         Assert.Equal("Error", vm.StatusKind);
+    }
+
+    [Fact]
+    public void BuildCurrentProfileKeepsPropagateToChildrenTrueInAllApplicationsScope()
+    {
+        var vm = CreateViewModel("en");
+        vm.SelectSpecificApplicationScopeCommand.Execute(null);
+        vm.PropagateToChildren = false;
+
+        vm.SelectAllApplicationsScopeCommand.Execute(null);
+        var profile = vm.BuildCurrentProfile();
+
+        Assert.True(vm.EffectivePropagateToChildren);
+        Assert.True(profile.Flags.HasFlag(SpoofLayerFlags.PropagateToChildren));
+    }
+
+    [Fact]
+    public void LogEntriesCapsAtMaxEntriesAndDropsOldest()
+    {
+        var vm = CreateViewModel("en");
+        _log.Clear();
+
+        for (var i = 1; i <= 520; i++)
+        {
+            _log.Log(DiagnosticSeverity.Info, $"entry-{i}");
+        }
+
+        Assert.Equal(DiagnosticsLogService.MaxEntries, vm.LogEntries.Count);
+        Assert.Equal("entry-21", vm.LogEntries[0].Message);
+        Assert.Equal("entry-520", vm.LogEntries[^1].Message);
+    }
+
+    [Fact]
+    public async Task GlobalValidationFailureSetsErrorStatusAndSkipsController()
+    {
+        var global = new CapturingGlobalController();
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.BuildText = "65536";
+
+        vm.LaunchCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.Equal("Error", vm.StatusKind);
+        Assert.Equal(vm.Loc["Validation_BuildRange"], vm.StatusText);
+        Assert.Null(global.LastRequest);
+    }
+
+    [Fact]
+    public void InitializationRestoresLastTargetPathWhenNoSavedProfileSetsTarget()
+    {
+        _repository.SaveSettings(new AppSettings
+        {
+            LanguageCode = "en",
+            LastTargetPath = @"C:\Apps\Remembered.exe"
+        });
+
+        var vm = CreateViewModel("en");
+
+        Assert.Equal(@"C:\Apps\Remembered.exe", vm.TargetPath);
+    }
+
+    [Fact]
+    public void SaveAndExportProfileIoExceptionSetsErrorStatusWithoutThrowing()
+    {
+        var failingRepo = new FailingProfileRepository();
+        var localization = TestPaths.CreateLocalization("en");
+        var validator = new ProfileValidator(_fileSystem);
+        var formatter = new CliCommandFormatter(_presets);
+        var vm = new MainViewModel(
+            localization,
+            _presets,
+            failingRepo,
+            _repository,
+            validator,
+            _launcher,
+            _verifier,
+            formatter,
+            _dialogs,
+            _clipboard,
+            _theme,
+            _log);
+
+        vm.ProfileNameInput = "BlockedProfile";
+        vm.SaveProfileCommand.Execute(null);
+        Assert.Equal("Error", vm.StatusKind);
+        Assert.Contains("disk full", vm.StatusText, StringComparison.Ordinal);
+
+        var exportVm = new MainViewModel(
+            localization,
+            _presets,
+            failingRepo,
+            _repository,
+            validator,
+            _launcher,
+            _verifier,
+            formatter,
+            _dialogs,
+            _clipboard,
+            _theme,
+            _log);
+        exportVm.ProfileNameInput = "BlockedProfile";
+        _dialogs.NextSaveFilePath = @"C:\exports\blocked.json";
+        exportVm.ExportProfileCommand.Execute(null);
+        Assert.Equal("Error", exportVm.StatusKind);
+        Assert.Contains("readonly target", exportVm.StatusText, StringComparison.Ordinal);
+    }
+
+    private sealed class FailingProfileRepository : IProfileRepository
+    {
+        public IReadOnlyList<SpoofProfile> LoadProfiles() => [];
+        public SpoofProfile? GetProfile(string name) => null;
+        public void SaveProfile(SpoofProfile profile) => throw new IOException("disk full");
+        public bool DeleteProfile(string name) => false;
+        public void ExportProfile(SpoofProfile profile, string filePath) => throw new IOException("readonly target");
+        public SpoofProfile? ImportProfile(string filePath) => null;
     }
 
     private sealed class CapturingGlobalController : IGlobalSpoofController

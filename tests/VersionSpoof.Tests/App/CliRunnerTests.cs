@@ -188,4 +188,49 @@ public sealed class CliRunnerTests
         var (runner2, _, _) = CreateRunner("en");
         Assert.Equal(1, runner2.Run(["--test"]));
     }
+
+    [Fact]
+    public void UnknownPresetWithTestReturnsTwoAndWritesPresetNotFound()
+    {
+        var localization = TestPaths.CreateLocalization("en");
+        var (runner, _, stderr) = CreateRunner("en");
+
+        var code = runner.Run(["--preset", "nonexistent_preset_xyz", "--test"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains(localization.Format("Cli_PresetNotFound", "nonexistent_preset_xyz"), stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void SavedMachineWideProfileWithTestRunsVerificationInsteadOfConflict()
+    {
+        var localization = TestPaths.CreateLocalization("en");
+        _repository.SaveProfile(new SpoofProfile
+        {
+            Name = "GlobalProfile",
+            PresetId = "win11_25h2",
+            Major = 10,
+            Build = 26200,
+            TargetScope = TargetScope.MachineWide
+        });
+        var (runner, stdout, stderr) = CreateRunner("en");
+
+        var code = runner.Run(["--profile", "GlobalProfile", "--test"]);
+
+        Assert.Equal(0, code);
+        Assert.Contains("2 passed", stdout.ToString(), StringComparison.Ordinal);
+        Assert.DoesNotContain(localization.GetString("Global_Conflict"), stderr.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void ExplicitGlobalWithTestReturnsTwoAndWritesGlobalConflict()
+    {
+        var localization = TestPaths.CreateLocalization("en");
+        var (runner, _, stderr) = CreateRunner("en");
+
+        var code = runner.Run(["--global", "--test"]);
+
+        Assert.Equal(2, code);
+        Assert.Contains(localization.GetString("Global_Conflict"), stderr.ToString(), StringComparison.Ordinal);
+    }
 }

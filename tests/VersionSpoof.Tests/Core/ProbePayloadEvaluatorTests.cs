@@ -228,4 +228,28 @@ public sealed class ProbePayloadEvaluatorTests
         Assert.False(childCmdFail.Skipped);
         Assert.False(childCmdFail.Unavailable);
     }
+
+    [Fact]
+    public void DeviceFamilyAboveIntMaxDoesNotMatchNegativePayloadValue()
+    {
+        var localization = TestPaths.CreateLocalization("en");
+        var evaluator = new ProbePayloadEvaluator(localization);
+        var deviceFamilyName = localization.GetString("Verify_Layer_DeviceFamily");
+        var profile = new SpoofProfile
+        {
+            DeviceFamily = (uint)int.MaxValue + 1u,
+            Flags = SpoofLayerFlags.SpoofBranding
+        };
+        var payload = new ProbePayload
+        {
+            DeviceFamily = int.MinValue
+        };
+
+        var checks = evaluator.Evaluate(profile, payload);
+        var check = Assert.Single(checks, c => c.LayerName == deviceFamilyName);
+
+        Assert.False(check.Passed);
+        Assert.False(check.Skipped);
+        Assert.True(check.Unavailable);
+    }
 }

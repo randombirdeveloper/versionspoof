@@ -37,4 +37,40 @@ public sealed class ExecutableListEditorTests
         editor.Replace("relative.exe\r\nC:\\Apps\\.\\Tool.exe\r\nC:\\Apps\\tool.exe");
         Assert.Equal(@"C:\Apps\Tool.exe", Assert.Single(editor.Items));
     }
+
+    [Fact]
+    public void RejectsBareExtensionPathsAtOrAbove260CharsAndEnforcesMaxItems()
+    {
+        var localization = TestPaths.CreateLocalization("en");
+        var editor = new ExecutableListEditor(true, new FakeDialogService(), localization, new FakeClipboardService(), maxItems: 64);
+
+        editor.Input = @"C:\Apps\.exe";
+        editor.AddCommand.Execute(null);
+        Assert.Empty(editor.Items);
+        Assert.Equal(localization.GetString("List_InvalidPath"), editor.Message);
+
+        var nameOnlyEditor = new ExecutableListEditor(false, new FakeDialogService(), localization, new FakeClipboardService());
+        nameOnlyEditor.Input = ".exe";
+        nameOnlyEditor.AddCommand.Execute(null);
+        Assert.Empty(nameOnlyEditor.Items);
+        Assert.Equal(localization.GetString("List_InvalidName"), nameOnlyEditor.Message);
+
+        var prefix = @"C:\Apps\";
+        var suffix = ".exe";
+        var longPath = prefix + new string('a', 260 - prefix.Length - suffix.Length) + suffix;
+        Assert.Equal(260, longPath.Length);
+        editor.Input = longPath;
+        editor.AddCommand.Execute(null);
+        Assert.Empty(editor.Items);
+        Assert.Equal(localization.GetString("List_InvalidPath"), editor.Message);
+
+        var entries = Enumerable.Range(1, 64).Select(i => $@"C:\Apps\app{i}.exe");
+        editor.AddMany(entries);
+        Assert.Equal(64, editor.Items.Count);
+
+        editor.Input = @"C:\Apps\app65.exe";
+        editor.AddCommand.Execute(null);
+        Assert.Equal(64, editor.Items.Count);
+        Assert.Equal(localization.Format("List_LimitReached", 64), editor.Message);
+    }
 }

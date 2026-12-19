@@ -131,4 +131,18 @@ public sealed class ProfileValidatorTests
         profile.ProductName = "Windows 10 Home";
         Assert.Equal("Field_ProductName", Assert.Single(_validator.GetVersionWarnings(profile)).FieldKey);
     }
+
+    [Fact]
+    public void ValidateBuildUpperBoundAccepts65535AndRejects65536()
+    {
+        var maxValid = new SpoofProfile { Build = 65535 };
+        var validResult = _validator.Validate(maxValid, requireTargetPath: false);
+        Assert.True(validResult.IsValid);
+        Assert.DoesNotContain(validResult.Errors, e => e.FieldKey == "Field_Build");
+
+        var tooHigh = new SpoofProfile { Build = 65536 };
+        var invalidResult = _validator.Validate(tooHigh, requireTargetPath: false);
+        Assert.False(invalidResult.IsValid);
+        Assert.Contains(invalidResult.Errors, e => e.FieldKey == "Field_Build" && e.MessageKey == "Validation_BuildRange");
+    }
 }
