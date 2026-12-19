@@ -462,6 +462,8 @@
         </Setter>
     </Style>
 
+    <Style TargetType="CheckBox" BasedOn="{StaticResource ModernCheckBoxStyle}" />
+
     <Style x:Key="ModernComboBoxItemStyle" TargetType="ComboBoxItem">
         <Setter Property="Foreground" Value="{DynamicResource TextPrimaryBrush}" />
         <Setter Property="Background" Value="Transparent" />

@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using VersionSpoof.Infrastructure.Services;
 using VersionSpoof.Tests.Fakes;
 using Xunit;
@@ -73,5 +74,32 @@ public sealed class JsonLocalizationServiceTests
         Assert.Equal("tr", service.CurrentLanguage);
         Assert.Equal("Başlat", service.GetString("Button_Launch"));
         Assert.False(service.SetLanguage("xx"));
+    }
+
+    [Fact]
+    public void AllXamlLocalizationKeysExistInCatalog()
+    {
+        var enPath = Path.Combine(TestPaths.LocalesDirectory, "en.json");
+        var enMap = JsonSerializer.Deserialize<Dictionary<string, string>>(File.ReadAllText(enPath));
+        Assert.NotNull(enMap);
+
+        var appDir = Path.Combine(TestPaths.RepositoryRoot, "src", "VersionSpoof.App");
+        var xamlFiles = Directory.GetFiles(appDir, "*.xaml", SearchOption.AllDirectories);
+        var missing = new List<string>();
+
+        foreach (var file in xamlFiles)
+        {
+            var content = File.ReadAllText(file);
+            foreach (Match match in Regex.Matches(content, @"Loc\[([^\]]+)\]"))
+            {
+                var key = match.Groups[1].Value;
+                if (!enMap.ContainsKey(key))
+                {
+                    missing.Add($"{Path.GetFileName(file)}: {key}");
+                }
+            }
+        }
+
+        Assert.True(missing.Count == 0, $"Missing XAML localization keys: {string.Join(", ", missing)}");
     }
 }
