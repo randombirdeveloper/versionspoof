@@ -378,5 +378,14 @@
   "Global_RuleProfile": "Leave blank to use the current profile.",
   "Global_ServiceStatus": "Service status",
   "Global_Unapplied": "There are unapplied changes.",
-  "List_Clear": "Clear fields"
+  "List_Clear": "Clear fields",
+  "Global_SignatureBlockedHint": "Protected by Windows Code Integrity Guard (CIG). Non-Microsoft DLLs cannot load into this process.",
+  "Global_DynamicCodeBlockedHint": "Protected by Windows Arbitrary Code Guard (ACG). Dynamic code patching is disabled by the OS.",
+  "Global_HideUnsupported": "Hide unsupported processes ({0})",
+  "Global_LiveProcessesFilteredEmpty": "All captured processes are currently hidden by the unsupported filter.",
+  "Global_Action_CompatLayer": "Set Windows compat layer ({0})",
+  "Global_CompatLayerApplied": "Windows compatibility layer ({0}) applied for {1}. Restart the app to take effect.",
+  "Global_CompatLayerUnsupportedProfile": "Windows compatibility layers only support Windows 8 and earlier presets (e.g. Windows 8.1 or Windows 7 SP1).",
+  "Global_CompatLayerError": "Could not update Windows compatibility layer: {0}",
+  "Global_OnlyMatchingRulesHint": "Recommended to avoid scanning protected system or Store apps; spoof only apps listed in Per-App Profile Rules."
 }

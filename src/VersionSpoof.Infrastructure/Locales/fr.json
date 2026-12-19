@@ -378,5 +378,14 @@
   "Global_RuleProfile": "Sans sélection, le profil actuel est utilisé.",
   "Global_ServiceStatus": "État du service",
   "Global_Unapplied": "Des modifications restent à appliquer.",
-  "List_Clear": "Effacer les champs"
+  "List_Clear": "Effacer les champs",
+  "Global_SignatureBlockedHint": "Protégé par Windows Code Integrity Guard (CIG). Les DLL tierces ne peuvent pas être chargées dans ce processus.",
+  "Global_DynamicCodeBlockedHint": "Protégé par Windows Arbitrary Code Guard (ACG). La modification dynamique du code est bloquée par le système.",
+  "Global_HideUnsupported": "Masquer les processus non pris en charge ({0})",
+  "Global_LiveProcessesFilteredEmpty": "Tous les processus capturés sont actuellement masqués par le filtre des processus non pris en charge.",
+  "Global_Action_CompatLayer": "Couche de compatibilité ({0})",
+  "Global_CompatLayerApplied": "Couche de compatibilité ({0}) appliquée à {1}. Redémarrez l'application pour qu'elle prenne effet.",
+  "Global_CompatLayerUnsupportedProfile": "Les couches de compatibilité Windows ne prennent en charge que les profils Windows 8 et antérieurs (par ex. Windows 8.1 ou Windows 7 SP1).",
+  "Global_CompatLayerError": "Impossible de mettre à jour la couche de compatibilité Windows : {0}",
+  "Global_OnlyMatchingRulesHint": "Recommandé pour éviter d'analyser les applications système ou Store protégées ; cible uniquement les règles par application."
 }

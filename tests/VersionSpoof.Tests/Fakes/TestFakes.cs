@@ -165,7 +165,9 @@ internal sealed class InMemoryProfileRepository : IProfileRepository, ISettingsR
         LanguageCode = _settings.LanguageCode,
         LastProfileName = _settings.LastProfileName,
         LastTargetPath = _settings.LastTargetPath,
-        Theme = _settings.Theme
+        Theme = _settings.Theme,
+        MinimizeToTray = _settings.MinimizeToTray,
+        HideUnsupportedGlobalProcesses = _settings.HideUnsupportedGlobalProcesses
     };
 
     public void SaveSettings(AppSettings settings)
@@ -175,7 +177,9 @@ internal sealed class InMemoryProfileRepository : IProfileRepository, ISettingsR
             LanguageCode = settings.LanguageCode,
             LastProfileName = settings.LastProfileName,
             LastTargetPath = settings.LastTargetPath,
-            Theme = settings.Theme
+            Theme = settings.Theme,
+            MinimizeToTray = settings.MinimizeToTray,
+            HideUnsupportedGlobalProcesses = settings.HideUnsupportedGlobalProcesses
         };
     }
 }

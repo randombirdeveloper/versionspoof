@@ -21,6 +21,7 @@ public sealed class AppBootstrapper
     public IShellContextMenuService ShellContextMenuService { get; }
     public ISystemCleanupService SystemCleanupService { get; }
     public IGlobalStatusReader GlobalStatusReader { get; }
+    public IAppCompatLayerService AppCompatLayerService { get; }
     public ISpoofLauncher SpoofLauncher { get; }
     public IProbePayloadEvaluator ProbePayloadEvaluator { get; }
     public IVerificationService VerificationService { get; }
@@ -56,6 +57,7 @@ public sealed class AppBootstrapper
         ShellContextMenuService = new ShellContextMenuService();
         SystemCleanupService = new ElevatedCleanupController(new SystemCleanupService(ShellContextMenuService, GlobalController));
         GlobalStatusReader = new SharedPolicyStatusReader();
+        AppCompatLayerService = new WindowsAppCompatLayerService();
 
         CliRunner = new CliRunner(
             CliParser,
@@ -85,6 +87,7 @@ public sealed class AppBootstrapper
             GlobalController,
             ShellContextMenuService,
             SystemCleanupService,
-            GlobalStatusReader);
+            GlobalStatusReader,
+            AppCompatLayerService);
     }
 }

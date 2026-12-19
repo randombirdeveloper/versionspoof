@@ -321,6 +321,38 @@ public:
         return StringUtils::AsciiEqualsIW(fullPath, winDir, prefixLen);
     }
 
+    static inline bool IsInWindowsAppsDirectory(LPCWSTR fullPath) noexcept
+    {
+        if (!fullPath || !*fullPath)
+            return false;
+
+        wchar_t baseDir[MAX_PATH] = {};
+        DWORD baseLen = GetEnvironmentVariableW(L"ProgramW6432", baseDir, ARRAYSIZE(baseDir));
+        if (baseLen == 0u || baseLen >= ARRAYSIZE(baseDir))
+            baseLen = GetEnvironmentVariableW(L"ProgramFiles", baseDir, ARRAYSIZE(baseDir));
+        if (baseLen == 0u || baseLen >= ARRAYSIZE(baseDir))
+            return false;
+
+        static constexpr wchar_t kSuffix[] = L"WindowsApps\\";
+        static constexpr size_t kSuffixLen = ARRAYSIZE(kSuffix) - 1u;
+        const bool needsSlash = baseDir[baseLen - 1u] != L'\\';
+        const size_t totalLen = static_cast<size_t>(baseLen) + (needsSlash ? 1u : 0u) + kSuffixLen;
+        wchar_t windowsAppsDir[MAX_PATH] = {};
+        if (totalLen >= ARRAYSIZE(windowsAppsDir))
+            return false;
+
+        std::memcpy(windowsAppsDir, baseDir, static_cast<size_t>(baseLen) * sizeof(wchar_t));
+        size_t pos = static_cast<size_t>(baseLen);
+        if (needsSlash)
+            windowsAppsDir[pos++] = L'\\';
+        std::memcpy(windowsAppsDir + pos, kSuffix, (kSuffixLen + 1u) * sizeof(wchar_t));
+
+        const size_t prefixLen = wcslen(windowsAppsDir);
+        if (wcsnlen(fullPath, prefixLen + 1u) < prefixLen)
+            return false;
+        return StringUtils::AsciiEqualsIW(fullPath, windowsAppsDir, prefixLen);
+    }
+
     static inline bool IsVersionSpoofBinary(const GlobalSharedPolicy& policy, LPCWSTR fullPath) noexcept
     {
         if (!fullPath || !*fullPath)

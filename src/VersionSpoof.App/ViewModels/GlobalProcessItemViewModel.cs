@@ -13,13 +13,24 @@ public sealed class GlobalProcessItemViewModel(GlobalProcessState state, ILocali
     public int Error => state.Error;
     public bool Active => state.Active;
     public bool Unsupported => state.Unsupported;
+    public bool IsSignatureBlocked => state.Error == 577;
+    public bool IsDynamicCodeBlocked => state.Error == 1655;
     public string StatusKind => state.Unsupported ? "Warning" : state.Error != 0 ? "Error" : state.Active ? "Active" : "Inactive";
     public string StatusText => localization.GetString(state.StatusKey);
+    public string StatusDetailText => state.Error switch
+    {
+        577 => localization.GetString("Global_SignatureBlockedHint"),
+        1655 => localization.GetString("Global_DynamicCodeBlockedHint"),
+        _ => string.Empty
+    };
+    public bool HasStatusDetail => !string.IsNullOrEmpty(StatusDetailText);
     public string CaptureModeText => localization.GetString(state.CaptureModeKey);
 
     public void Refresh()
     {
         OnPropertyChanged(nameof(StatusText));
+        OnPropertyChanged(nameof(StatusDetailText));
+        OnPropertyChanged(nameof(HasStatusDetail));
         OnPropertyChanged(nameof(CaptureModeText));
     }
 

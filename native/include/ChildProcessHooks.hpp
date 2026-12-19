@@ -496,8 +496,9 @@ private:
                 SpoofFlags::MonitorChildrenOnly | SpoofFlags::PropagateToChildren
             );
         }
-        else if (GlobalPolicyReader::IsInWindowsDirectory(childPath) &&
-                 !GlobalPolicyReader::IsAllowedWindowsTool(childPath))
+        else if ((GlobalPolicyReader::IsInWindowsDirectory(childPath) &&
+                  !GlobalPolicyReader::IsAllowedWindowsTool(childPath)) ||
+                 GlobalPolicyReader::IsInWindowsAppsDirectory(childPath))
         {
             return;
         }

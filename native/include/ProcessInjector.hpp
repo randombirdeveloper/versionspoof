@@ -268,6 +268,24 @@ public:
         return sandboxed;
     }
 
+    static inline bool HasSignatureMitigationOptIn(HANDLE hProcess) noexcept
+    {
+        if (!hProcess)
+            return false;
+
+        using PFN_GetProcessMitigationPolicy = BOOL (WINAPI *)(HANDLE, PROCESS_MITIGATION_POLICY, PVOID, SIZE_T);
+        HMODULE hKernel32 = GetModuleHandleW(L"kernel32.dll");
+        const auto queryMitigation = hKernel32
+            ? reinterpret_cast<PFN_GetProcessMitigationPolicy>(GetProcAddress(hKernel32, "GetProcessMitigationPolicy"))
+            : nullptr;
+        if (!queryMitigation)
+            return false;
+
+        PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY signature = {};
+        return queryMitigation(hProcess, ProcessSignaturePolicy, &signature, sizeof(signature)) &&
+               signature.MitigationOptIn != 0u;
+    }
+
     static inline bool IsMitigationBlocked(HANDLE hProcess, DWORD& outError) noexcept
     {
         outError = ERROR_SUCCESS;
@@ -284,7 +302,7 @@ public:
 
         PROCESS_MITIGATION_BINARY_SIGNATURE_POLICY signature = {};
         if (queryMitigation(hProcess, ProcessSignaturePolicy, &signature, sizeof(signature)) &&
-            (signature.MicrosoftSignedOnly || signature.StoreSignedOnly || signature.MitigationOptIn))
+            (signature.MicrosoftSignedOnly || signature.StoreSignedOnly))
         {
             outError = ERROR_INVALID_IMAGE_HASH;
             return true;
@@ -539,7 +557,9 @@ public:
         if (gotExit && exitCode == 0u)
         {
             if (outWin32Error)
-                *outWin32Error = ERROR_MOD_NOT_FOUND;
+                *outWin32Error = HasSignatureMitigationOptIn(hProcess)
+                    ? ERROR_INVALID_IMAGE_HASH
+                    : ERROR_MOD_NOT_FOUND;
             return false;
         }
 #else
@@ -561,9 +581,12 @@ public:
             request.leaseMilliseconds = resolvedLeaseMs;
         }
         const DWORD controlError = ExecuteRemoteControl(hProcess, dllPath, request);
+        const DWORD resolvedError = (controlError == ERROR_MOD_NOT_FOUND && HasSignatureMitigationOptIn(hProcess))
+            ? ERROR_INVALID_IMAGE_HASH
+            : controlError;
         if (outWin32Error)
-            *outWin32Error = controlError;
-        return controlError == ERROR_SUCCESS;
+            *outWin32Error = resolvedError;
+        return resolvedError == ERROR_SUCCESS;
     }
 
     static inline bool InjectViaHelper(

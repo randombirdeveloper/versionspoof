@@ -381,6 +381,23 @@ public sealed class GlobalModeTests
         Assert.Equal(ProcessClassification.FullSpoof, engine.ClassifyProcess(Path.Combine(winDir, "System32", "wmic.exe"), 1, now, policy, false));
         Assert.Equal(ProcessClassification.FullSpoof, engine.ClassifyProcess(Path.Combine(winDir, "System32", "reg.exe"), 1, now, policy, false));
         Assert.Equal(ProcessClassification.LauncherOnly, engine.ClassifyProcess(@"C:\Program Files\WindowsApps\WindowsTerminal.exe", 1, past, policy, false));
+        Assert.Equal(
+            ProcessClassification.Skip,
+            engine.ClassifyProcess(
+                @"C:\Program Files\WindowsApps\Microsoft.WindowsStore_22401.1401.0.0_x64__8wekyb3d8bbwe\WinStore.App.exe",
+                1,
+                now,
+                policy,
+                false));
+        var includeExistingPolicy = policy with { IncludeExisting = true };
+        Assert.Equal(
+            ProcessClassification.Skip,
+            engine.ClassifyProcess(
+                @"C:\Program Files\WindowsApps\Microsoft.WindowsStore_22401.1401.0.0_x64__8wekyb3d8bbwe\WinStore.App.exe",
+                1,
+                past,
+                includeExistingPolicy,
+                false));
         Assert.Equal(ProcessClassification.Skip, engine.ClassifyProcess(Path.Combine(winDir, "System32", "notepad.exe"), 1, now, policy, false));
         Assert.Equal(ProcessClassification.Skip, engine.ClassifyProcess(Path.Combine(winDir, "System32", "svchost.exe"), 1, now, policy, false));
         Assert.Equal(ProcessClassification.Skip, engine.ClassifyProcess(@"C:\Program Files\Unity Hub\Unity Hub.exe", 0, now, policy, false));

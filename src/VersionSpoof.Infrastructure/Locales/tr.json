@@ -378,5 +378,14 @@
   "Global_RuleProfile": "Seçim boşsa mevcut profil kullanılır.",
   "Global_ServiceStatus": "Hizmet durumu",
   "Global_Unapplied": "Uygulanmamış değişiklikler var.",
-  "List_Clear": "Alanları temizle"
+  "List_Clear": "Alanları temizle",
+  "Global_SignatureBlockedHint": "Windows Code Integrity Guard (CIG) korumalı süreç. Microsoft dışı DLL'ler bu sürece yüklenemez.",
+  "Global_DynamicCodeBlockedHint": "Windows Arbitrary Code Guard (ACG) korumalı süreç. Dinamik kod yaması işletim sistemi tarafından engellenir.",
+  "Global_HideUnsupported": "Desteklenmeyen süreçleri gizle ({0})",
+  "Global_LiveProcessesFilteredEmpty": "Yakalanan tüm süreçler desteklenmeyen filtresi nedeniyle gizlendi.",
+  "Global_Action_CompatLayer": "Windows uyumluluk katmanı ({0})",
+  "Global_CompatLayerApplied": "{1} için Windows uyumluluk katmanı ({0}) uygulandı. Etkili olması için uygulamayı yeniden başlatın.",
+  "Global_CompatLayerUnsupportedProfile": "Windows uyumluluk katmanı yalnızca Windows 8 ve öncesi profilleri destekler (örn. Windows 8.1 veya Windows 7 SP1).",
+  "Global_CompatLayerError": "Windows uyumluluk katmanı güncellenemedi: {0}",
+  "Global_OnlyMatchingRulesHint": "Korumalı sistem ve Store süreçlerini taramaktan kaçınmak için önerilir; yalnızca Uygulama Bazlı Profil Kurallarındaki uygulamaları hedefler."
 }

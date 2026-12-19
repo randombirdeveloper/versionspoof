@@ -2,10 +2,12 @@ using System.Collections.ObjectModel;
 using System.Globalization;
 using System.IO;
 using System.Text.Json;
+using System.Windows.Input;
 using VersionSpoof.App.Mvvm;
 using VersionSpoof.App.Services;
 using VersionSpoof.Core.Interfaces;
 using VersionSpoof.Core.Models;
+using VersionSpoof.Core.Services;
 
 namespace VersionSpoof.App.ViewModels;
 
@@ -66,6 +68,7 @@ public sealed class MainViewModel : ObservableObject
     private readonly IGlobalSpoofController? _globalController;
     private readonly IShellContextMenuService? _shellContextMenu;
     private readonly ISystemCleanupService? _systemCleanup;
+    private readonly IAppCompatLayerService? _appCompatLayerService;
     private string _globalStatus = string.Empty;
     private string _globalTelemetrySummary = string.Empty;
     private string? _appliedGlobalDraft;
@@ -102,6 +105,7 @@ public sealed class MainViewModel : ObservableObject
     private bool _isGlobalModeEnabled;
     private bool _isContextMenuInstalled;
     private bool _minimizeToTray;
+    private bool _hideUnsupportedGlobalProcesses = true;
     private bool _cleanupRemoveService;
     private bool _cleanupRemoveContextMenu;
     private bool _cleanupRemoveIfeo;
@@ -175,6 +179,26 @@ public sealed class MainViewModel : ObservableObject
     public bool HasGlobalAppRules => GlobalAppRules.Count > 0;
     public ObservableCollection<GlobalProcessItemViewModel> GlobalProcesses { get; } = [];
     public bool HasGlobalProcesses => GlobalProcesses.Count > 0;
+    public bool HasAnyGlobalProcesses => (_lastGlobalStatus?.Processes.Count ?? 0) > 0;
+    public bool ShowGlobalProcessesEmpty => !HasAnyGlobalProcesses;
+    public bool ShowGlobalProcessesFilteredEmpty => HasAnyGlobalProcesses && !HasGlobalProcesses;
+    public int UnsupportedGlobalProcessCount => _lastGlobalStatus?.Processes.Count(state => state.Unsupported) ?? 0;
+    public string HideUnsupportedGlobalProcessesLabel => _localization.Format("Global_HideUnsupported", UnsupportedGlobalProcessCount);
+    public bool HideUnsupportedGlobalProcesses
+    {
+        get => _hideUnsupportedGlobalProcesses;
+        set
+        {
+            if (SetProperty(ref _hideUnsupportedGlobalProcesses, value))
+            {
+                RebuildVisibleGlobalProcesses();
+                PersistSettings();
+            }
+        }
+    }
+    public string ActiveCompatLayerToken => WindowsCompatLayerMapper.TryResolveLayerToken(BuildCurrentProfile(), out var token) ? token : string.Empty;
+    public bool HasActiveCompatLayerToken => !string.IsNullOrEmpty(ActiveCompatLayerToken);
+    public string ApplyCompatLayerActionLabel => HasActiveCompatLayerToken ? _localization.Format("Global_Action_CompatLayer", ActiveCompatLayerToken) : string.Empty;
     public bool IsGlobalScope => _targetScope == TargetScope.MachineWide;
     public bool IsGlobalModeEnabled
     {
@@ -319,6 +343,7 @@ public sealed class MainViewModel : ObservableObject
     public RelayCommand<GlobalProcessItemViewModel> ExcludeGlobalProcessCommand { get; }
     public RelayCommand<GlobalProcessItemViewModel> AddGlobalProcessIfeoCommand { get; }
     public RelayCommand<GlobalProcessItemViewModel> AddGlobalProcessRuleCommand { get; }
+    public ICommand ApplyGlobalProcessCompatLayerCommand { get; }
     public RelayCommand InstallContextMenuCommand { get; }
     public RelayCommand UninstallContextMenuCommand { get; }
     public AsyncRelayCommand ExecuteSystemCleanupCommand { get; }
@@ -340,11 +365,13 @@ public sealed class MainViewModel : ObservableObject
         IGlobalSpoofController? globalController = null,
         IShellContextMenuService? shellContextMenu = null,
         ISystemCleanupService? systemCleanup = null,
-        IGlobalStatusReader? globalStatusReader = null)
+        IGlobalStatusReader? globalStatusReader = null,
+        IAppCompatLayerService? appCompatLayerService = null)
     {
         _globalController = globalController;
         _shellContextMenu = shellContextMenu;
         _systemCleanup = systemCleanup;
+        _appCompatLayerService = appCompatLayerService;
         _localization = localization;
         _presetCatalog = presetCatalog;
         _profileRepository = profileRepository;
@@ -441,6 +468,7 @@ public sealed class MainViewModel : ObservableObject
         ExcludeGlobalProcessCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteExcludeGlobalProcess);
         AddGlobalProcessIfeoCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteAddGlobalProcessIfeo);
         AddGlobalProcessRuleCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteAddGlobalProcessRule);
+        ApplyGlobalProcessCompatLayerCommand = new RelayCommand<GlobalProcessItemViewModel>(ExecuteApplyGlobalProcessCompatLayer);
         InstallContextMenuCommand = new RelayCommand(ExecuteInstallContextMenu, () => _shellContextMenu is not null && !IsBusy);
         UninstallContextMenuCommand = new RelayCommand(ExecuteUninstallContextMenu, () => _shellContextMenu is not null && !IsBusy);
         ExecuteSystemCleanupCommand = new AsyncRelayCommand(ExecuteSystemCleanupAsync, () => CanExecuteCleanup, HandleUnexpectedCommandError);
@@ -460,6 +488,7 @@ public sealed class MainViewModel : ObservableObject
         var settings = _settingsRepository.LoadSettings();
         _themeService.ApplyTheme(settings.Theme);
         _minimizeToTray = settings.MinimizeToTray;
+        _hideUnsupportedGlobalProcesses = settings.HideUnsupportedGlobalProcesses;
         _isContextMenuInstalled = shellContextMenu?.IsInstalled() ?? false;
         if (globalStatusReader is not null && globalStatusReader.TryReadLiveEnabled(out var liveEnabled) && liveEnabled)
         {
@@ -1102,6 +1131,9 @@ public sealed class MainViewModel : ObservableObject
         var profile = BuildCurrentProfile();
         CliPreview = _cliCommandFormatter.FormatCommand(profile);
         NotifyGlobalDraft();
+        OnPropertyChanged(nameof(ActiveCompatLayerToken));
+        OnPropertyChanged(nameof(HasActiveCompatLayerToken));
+        OnPropertyChanged(nameof(ApplyCompatLayerActionLabel));
         ProfileWarningText = string.Join(Environment.NewLine, _validator.GetVersionWarnings(profile)
             .Select(warning => _localization.GetString(warning.MessageKey)));
     }
@@ -1303,12 +1335,28 @@ public sealed class MainViewModel : ObservableObject
         GlobalTelemetrySummary = status.Telemetry is { } telemetry
             ? FormatGlobalTelemetry(telemetry)
             : string.Empty;
+        RebuildVisibleGlobalProcesses();
+    }
+
+    private void RebuildVisibleGlobalProcesses()
+    {
         GlobalProcesses.Clear();
-        foreach (var state in status.Processes)
+        foreach (var state in _lastGlobalStatus?.Processes ?? [])
         {
+            if (_hideUnsupportedGlobalProcesses && state.Unsupported)
+            {
+                continue;
+            }
+
             GlobalProcesses.Add(new GlobalProcessItemViewModel(state, _localization));
         }
+
         OnPropertyChanged(nameof(HasGlobalProcesses));
+        OnPropertyChanged(nameof(HasAnyGlobalProcesses));
+        OnPropertyChanged(nameof(ShowGlobalProcessesEmpty));
+        OnPropertyChanged(nameof(ShowGlobalProcessesFilteredEmpty));
+        OnPropertyChanged(nameof(UnsupportedGlobalProcessCount));
+        OnPropertyChanged(nameof(HideUnsupportedGlobalProcessesLabel));
     }
 
     private void ExecuteAddGlobalAppRule()
@@ -1445,6 +1493,39 @@ public sealed class MainViewModel : ObservableObject
         }
     }
 
+    private void ExecuteApplyGlobalProcessCompatLayer(GlobalProcessItemViewModel? item)
+    {
+        if (item is null || string.IsNullOrWhiteSpace(item.FullPath) || _appCompatLayerService is null)
+        {
+            return;
+        }
+
+        if (!WindowsCompatLayerMapper.TryResolveLayerToken(BuildCurrentProfile(), out var token))
+        {
+            var unsupportedMessage = _localization.GetString("Global_CompatLayerUnsupportedProfile");
+            StatusKind = "Warning";
+            StatusText = unsupportedMessage;
+            _diagnosticsLog.Log(DiagnosticSeverity.Warning, unsupportedMessage);
+            return;
+        }
+
+        try
+        {
+            _appCompatLayerService.SetLayer(item.FullPath, token);
+            var message = _localization.Format("Global_CompatLayerApplied", token, item.ProcessName);
+            StatusKind = "Success";
+            StatusText = message;
+            _diagnosticsLog.Log(DiagnosticSeverity.Info, message);
+        }
+        catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or System.Security.SecurityException)
+        {
+            var errorMsg = _localization.Format("Global_CompatLayerError", ex.Message);
+            StatusKind = "Error";
+            StatusText = errorMsg;
+            _diagnosticsLog.Log(DiagnosticSeverity.Error, errorMsg);
+        }
+    }
+
     private void ExecuteInstallContextMenu()
     {
         if (_shellContextMenu is null)
@@ -1565,8 +1646,7 @@ public sealed class MainViewModel : ObservableObject
                 _lastGlobalStatus = null;
                 GlobalStatus = string.Empty;
                 GlobalTelemetrySummary = string.Empty;
-                GlobalProcesses.Clear();
-                OnPropertyChanged(nameof(HasGlobalProcesses));
+                RebuildVisibleGlobalProcesses();
             }
 
             if (result.Success)
@@ -2091,6 +2171,10 @@ public sealed class MainViewModel : ObservableObject
         NotifyGlobalDraft();
         OnPropertyChanged(nameof(GlobalRuleProfileHint));
         OnPropertyChanged(nameof(GlobalRuleActionLabel));
+        OnPropertyChanged(nameof(HideUnsupportedGlobalProcessesLabel));
+        OnPropertyChanged(nameof(ActiveCompatLayerToken));
+        OnPropertyChanged(nameof(HasActiveCompatLayerToken));
+        OnPropertyChanged(nameof(ApplyCompatLayerActionLabel));
         OnPropertyChanged(nameof(TargetLaunchHint));
         OnPropertyChanged(nameof(DetailedEditButtonLabel));
         OnPropertyChanged(nameof(ContextMenuStatusText));
@@ -2152,7 +2236,8 @@ public sealed class MainViewModel : ObservableObject
             LastProfileName = SelectedSavedProfile?.Name ?? string.Empty,
             LastTargetPath = TargetPath.Trim(),
             Theme = _themeService.CurrentTheme,
-            MinimizeToTray = MinimizeToTray
+            MinimizeToTray = MinimizeToTray,
+            HideUnsupportedGlobalProcesses = HideUnsupportedGlobalProcesses
         });
     }
 }

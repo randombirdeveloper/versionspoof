@@ -41,6 +41,8 @@ public sealed partial class GlobalEngine(
     private static readonly string WindowsDirectoryPrefix =
         Environment.GetFolderPath(Environment.SpecialFolder.Windows) + Path.DirectorySeparatorChar;
 
+    private static readonly string WindowsAppsDirectoryPrefix = ResolveWindowsAppsDirectoryPrefix();
+
     private static readonly HashSet<string> LauncherExecutableNames = new(
         SharedPolicyPublisher.DefaultLauncherNames,
         StringComparer.OrdinalIgnoreCase);
@@ -336,6 +338,12 @@ public sealed partial class GlobalEngine(
 
         var isAllowedWindowsTool = AllowedWindowsToolNames.Contains(fileName);
         if (fullPath.StartsWith(WindowsDirectoryPrefix, StringComparison.OrdinalIgnoreCase) && !isAllowedWindowsTool)
+        {
+            return ProcessClassification.Skip;
+        }
+
+        if (!string.IsNullOrEmpty(WindowsAppsDirectoryPrefix) &&
+            fullPath.StartsWith(WindowsAppsDirectoryPrefix, StringComparison.OrdinalIgnoreCase))
         {
             return ProcessClassification.Skip;
         }
@@ -1100,6 +1108,24 @@ public sealed partial class GlobalEngine(
             profile.ExtraSystemFiles
         ];
         return values.Any(value => value is null || value.Contains('\0'));
+    }
+
+    private static string ResolveWindowsAppsDirectoryPrefix()
+    {
+        var programFiles = Environment.GetEnvironmentVariable("ProgramW6432");
+        if (string.IsNullOrWhiteSpace(programFiles))
+        {
+            programFiles = Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles);
+        }
+
+        if (string.IsNullOrWhiteSpace(programFiles))
+        {
+            return string.Empty;
+        }
+
+        return Path.Combine(
+            programFiles.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar),
+            "WindowsApps") + Path.DirectorySeparatorChar;
     }
 
     private static bool IsVersionSpoofBinary(string fullPath)

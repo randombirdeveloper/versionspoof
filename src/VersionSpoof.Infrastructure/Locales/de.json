@@ -378,5 +378,14 @@
   "Global_RuleProfile": "Ohne Auswahl gilt das aktuelle Profil.",
   "Global_ServiceStatus": "Dienststatus",
   "Global_Unapplied": "Es gibt nicht angewendete Änderungen.",
-  "List_Clear": "Felder leeren"
+  "List_Clear": "Felder leeren",
+  "Global_SignatureBlockedHint": "Durch Windows Code Integrity Guard (CIG) geschützt. Nicht-Microsoft-DLLs können nicht in diesen Prozess geladen werden.",
+  "Global_DynamicCodeBlockedHint": "Durch Windows Arbitrary Code Guard (ACG) geschützt. Dynamisches Code-Patching ist vom Betriebssystem deaktiviert.",
+  "Global_HideUnsupported": "Nicht unterstützte Prozesse ausblenden ({0})",
+  "Global_LiveProcessesFilteredEmpty": "Alle erfassten Prozesse sind derzeit durch den Filter für nicht unterstützte Prozesse ausgeblendet.",
+  "Global_Action_CompatLayer": "Windows-Kompatibilitätsebene ({0})",
+  "Global_CompatLayerApplied": "Windows-Kompatibilitätsebene ({0}) für {1} festgelegt. Starten Sie die App neu, damit sie wirksam wird.",
+  "Global_CompatLayerUnsupportedProfile": "Windows-Kompatibilitätsebenen unterstützen nur Profile für Windows 8 und älter (z. B. Windows 8.1 oder Windows 7 SP1).",
+  "Global_CompatLayerError": "Windows-Kompatibilitätsebene konnte nicht aktualisiert werden: {0}",
+  "Global_OnlyMatchingRulesHint": "Empfohlen, um geschützte System- und Store-Apps auszulassen; nur Apps aus den App-Profilregeln werden angepasst."
 }

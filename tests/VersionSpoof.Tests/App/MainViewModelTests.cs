@@ -21,7 +21,10 @@ public sealed class MainViewModelTests
     private readonly DiagnosticsLogService _log = new();
     private readonly BuiltInPresetCatalog _presets = new();
 
-    private MainViewModel CreateViewModel(string language = "en", IGlobalSpoofController? globalController = null)
+    private MainViewModel CreateViewModel(
+        string language = "en",
+        IGlobalSpoofController? globalController = null,
+        IAppCompatLayerService? compatLayerService = null)
     {
         var localization = TestPaths.CreateLocalization(language);
         var validator = new ProfileValidator(_fileSystem);
@@ -39,7 +42,9 @@ public sealed class MainViewModelTests
             _dialogs,
             _clipboard,
             _theme,
-            _log, globalController);
+            _log,
+            globalController,
+            appCompatLayerService: compatLayerService);
     }
 
     [Fact]
@@ -672,6 +677,94 @@ public sealed class MainViewModelTests
         exportVm.ExportProfileCommand.Execute(null);
         Assert.Equal("Error", exportVm.StatusKind);
         Assert.Contains("readonly target", exportVm.StatusText, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task UnsupportedGlobalProcessesAreHiddenByDefaultAndTogglePersists()
+    {
+        var global = new CustomGlobalController([
+            new GlobalProcessState(9001, 200L, @"C:\Windows\System32\ProtectedApp.exe", 577, false, GlobalCaptureMode.PreStart)
+        ]);
+        var vm = CreateViewModel("en", global);
+        vm.TargetScope = TargetScope.MachineWide;
+
+        vm.RefreshGlobalCommand.Execute(null);
+        await Task.Yield();
+
+        Assert.True(vm.HideUnsupportedGlobalProcesses);
+        Assert.Equal(1, vm.UnsupportedGlobalProcessCount);
+        Assert.Empty(vm.GlobalProcesses);
+        Assert.True(vm.HasAnyGlobalProcesses);
+        Assert.True(vm.ShowGlobalProcessesFilteredEmpty);
+        Assert.False(vm.ShowGlobalProcessesEmpty);
+
+        vm.HideUnsupportedGlobalProcesses = false;
+
+        Assert.Single(vm.GlobalProcesses);
+        Assert.False(vm.ShowGlobalProcessesFilteredEmpty);
+        Assert.Equal(vm.Loc["Global_SignatureBlockedHint"], vm.GlobalProcesses[0].StatusDetailText);
+        Assert.True(vm.GlobalProcesses[0].HasStatusDetail);
+        Assert.True(vm.GlobalProcesses[0].IsSignatureBlocked);
+        Assert.False(_repository.LoadSettings().HideUnsupportedGlobalProcesses);
+    }
+
+    [Fact]
+    public async Task ApplyGlobalProcessCompatLayerCommandRespectsActivePresetSupport()
+    {
+        var global = new CustomGlobalController([
+            new GlobalProcessState(9002, 201L, @"C:\Apps\Legacy.exe", 577, false, GlobalCaptureMode.PreStart)
+        ]);
+        var compat = new FakeAppCompatLayerService();
+        var vm = CreateViewModel("en", global, compat);
+        vm.TargetScope = TargetScope.MachineWide;
+        vm.HideUnsupportedGlobalProcesses = false;
+
+        vm.RefreshGlobalCommand.Execute(null);
+        await Task.Yield();
+
+        var item = Assert.Single(vm.GlobalProcesses);
+        vm.SelectedPreset = vm.Presets.First(p => p.Id == "win11_25h2");
+        Assert.False(vm.HasActiveCompatLayerToken);
+
+        vm.ApplyGlobalProcessCompatLayerCommand.Execute(item);
+        Assert.Null(compat.LastLayerToken);
+        Assert.Equal("Warning", vm.StatusKind);
+        Assert.Equal(vm.Loc["Global_CompatLayerUnsupportedProfile"], vm.StatusText);
+
+        vm.SelectedPreset = vm.Presets.First(p => p.Id == "win7_sp1");
+        Assert.True(vm.HasActiveCompatLayerToken);
+        Assert.Equal("WIN7RTM", vm.ActiveCompatLayerToken);
+
+        vm.ApplyGlobalProcessCompatLayerCommand.Execute(item);
+        Assert.Equal(@"C:\Apps\Legacy.exe", compat.LastExecutablePath);
+        Assert.Equal("WIN7RTM", compat.LastLayerToken);
+        Assert.Equal("Success", vm.StatusKind);
+    }
+
+    private sealed class FakeAppCompatLayerService : IAppCompatLayerService
+    {
+        private readonly Dictionary<string, string> _layers = new(StringComparer.OrdinalIgnoreCase);
+
+        public string? LastExecutablePath { get; private set; }
+        public string? LastLayerToken { get; private set; }
+
+        public string? GetLayer(string executablePath) =>
+            _layers.TryGetValue(executablePath, out var value) ? value : null;
+
+        public void SetLayer(string executablePath, string layerToken)
+        {
+            LastExecutablePath = executablePath;
+            LastLayerToken = layerToken;
+            _layers[executablePath] = layerToken;
+        }
+
+        public void ClearLayer(string executablePath) => _layers.Remove(executablePath);
+    }
+
+    private sealed class CustomGlobalController(IReadOnlyList<GlobalProcessState> processes) : IGlobalSpoofController
+    {
+        public Task<GlobalSpoofResponse> ExecuteAsync(GlobalSpoofRequest request, CancellationToken cancellationToken = default) =>
+            Task.FromResult(new GlobalSpoofResponse(new(true, processes)));
     }
 
     private sealed class FailingProfileRepository : IProfileRepository

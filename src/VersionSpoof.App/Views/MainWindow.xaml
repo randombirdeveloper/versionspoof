@@ -468,6 +468,7 @@
                             <TextBlock Text="{Binding Loc[Global_OnlyMatchingRules]}" Foreground="{DynamicResource TextPrimaryBrush}" TextWrapping="Wrap" Margin="0,0,12,0" VerticalAlignment="Center" />
                             <CheckBox Grid.Column="1" Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding GlobalOnlyMatchingRules}" AutomationProperties.Name="{Binding Loc[Global_OnlyMatchingRules]}" />
                         </Grid>
+                        <TextBlock Text="{Binding Loc[Global_OnlyMatchingRulesHint]}" Style="{StaticResource MutedHintStyle}" Margin="0,-6,0,10" />
                         <TextBlock Text="{Binding Loc[Global_IfeoTargets]}" Style="{StaticResource FieldLabelStyle}" Margin="0,10,0,5" />
                         <TextBlock Text="{Binding Loc[Global_IfeoHint]}" Style="{StaticResource MutedHintStyle}" Margin="0,0,0,6" />
                         <ContentControl Content="{Binding IfeoTargets}" ContentTemplate="{StaticResource ExecutableListEditorTemplate}" />
@@ -1106,18 +1107,17 @@
                     </TabItem>
                     <TabItem Header="{Binding Loc[Global_LiveProcessesTitle]}" Visibility="{Binding IsGlobalScope, Converter={StaticResource BoolToVis}}">
                         <StackPanel>
-                            <TextBlock Text="{Binding Loc[Global_LiveProcessesTitle]}" Style="{StaticResource FieldLabelStyle}" Margin="0,12,0,4" />
-                            <TextBlock Text="{Binding Loc[Global_LiveProcessesEmpty]}">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock" BasedOn="{StaticResource MutedHintStyle}">
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding HasGlobalProcesses}" Value="True">
-                                                <Setter Property="Visibility" Value="Collapsed" />
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
+                            <DockPanel Margin="0,12,0,6">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="12,0,0,0">
+                                    <TextBlock Text="{Binding HideUnsupportedGlobalProcessesLabel}" Style="{StaticResource MutedHintStyle}" VerticalAlignment="Center" Margin="0,0,8,0" />
+                                    <CheckBox Style="{StaticResource ToggleSwitchStyle}" IsChecked="{Binding HideUnsupportedGlobalProcesses}" AutomationProperties.Name="{Binding HideUnsupportedGlobalProcessesLabel}" />
+                                </StackPanel>
+                                <TextBlock Text="{Binding Loc[Global_LiveProcessesTitle]}" Style="{StaticResource FieldLabelStyle}" VerticalAlignment="Center" />
+                            </DockPanel>
+                            <TextBlock Text="{Binding Loc[Global_LiveProcessesEmpty]}" Style="{StaticResource MutedHintStyle}"
+                                       Visibility="{Binding ShowGlobalProcessesEmpty, Converter={StaticResource BoolToVis}}" />
+                            <TextBlock Text="{Binding Loc[Global_LiveProcessesFilteredEmpty]}" Style="{StaticResource MutedHintStyle}"
+                                       Visibility="{Binding ShowGlobalProcessesFilteredEmpty, Converter={StaticResource BoolToVis}}" />
                             <ItemsControl ItemsSource="{Binding GlobalProcesses}"
                                           Visibility="{Binding HasGlobalProcesses, Converter={StaticResource BoolToVis}}"
                                           Margin="0,4,0,0">
@@ -1164,13 +1164,32 @@
                                                         </Style>
                                                     </TextBlock.Style>
                                                 </TextBlock>
+                                                <TextBlock Text="{Binding StatusDetailText}" Style="{StaticResource MutedHintStyle}" FontSize="11" Margin="0,-2,0,5"
+                                                           Visibility="{Binding HasStatusDetail, Converter={StaticResource BoolToVis}}" />
                                                 <WrapPanel>
                                                     <Button Style="{StaticResource SmallPillButtonStyle}" Margin="0,0,5,0"
                                                             Content="{Binding DataContext.Loc[Global_Action_Exclude], RelativeSource={RelativeSource AncestorType=Window}}"
                                                             Command="{Binding DataContext.ExcludeGlobalProcessCommand, RelativeSource={RelativeSource AncestorType=Window}}"
                                                             CommandParameter="{Binding}" />
-
-
+                                                    <Button Content="{Binding DataContext.ApplyCompatLayerActionLabel, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            Command="{Binding DataContext.ApplyGlobalProcessCompatLayerCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                                            CommandParameter="{Binding}"
+                                                            Margin="0,0,5,0">
+                                                        <Button.Style>
+                                                            <Style TargetType="Button" BasedOn="{StaticResource SmallPillButtonStyle}">
+                                                                <Setter Property="Visibility" Value="Collapsed" />
+                                                                <Style.Triggers>
+                                                                    <MultiDataTrigger>
+                                                                        <MultiDataTrigger.Conditions>
+                                                                            <Condition Binding="{Binding IsSignatureBlocked}" Value="True" />
+                                                                            <Condition Binding="{Binding DataContext.HasActiveCompatLayerToken, RelativeSource={RelativeSource AncestorType=Window}}" Value="True" />
+                                                                        </MultiDataTrigger.Conditions>
+                                                                        <Setter Property="Visibility" Value="Visible" />
+                                                                    </MultiDataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </Button.Style>
+                                                    </Button>
                                                 </WrapPanel>
                                             </StackPanel>
                                         </Border>
