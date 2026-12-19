@@ -118,10 +118,11 @@ public:
     static inline bool TryReadActive(GlobalSharedPolicy& out, LPCWSTR mappingName = kGlobalPolicyMappingName) noexcept
     {
         std::memset(&out, 0, sizeof(out));
-        const GlobalSharedPolicy* view = AcquireView(mappingName);
-        if (!view)
+        if (!AcquireViewShared(mappingName))
             return false;
 
+        const GlobalSharedPolicy* view = s_view;
+        bool readOk = false;
         for (int attempt = 0; attempt < 4; ++attempt)
         {
             const uint64_t seqBefore = ReadSequence(view);
@@ -140,50 +141,57 @@ public:
                 continue;
             }
 
-            if (out.magic != kGlobalPolicyMagic ||
-                out.version != kGlobalPolicyVersion ||
-                out.size != sizeof(GlobalSharedPolicy) ||
-                out.enabled == 0u)
-            {
-                std::memset(&out, 0, sizeof(out));
-                return false;
-            }
+            readOk = true;
+            break;
+        }
+        ReleaseSRWLockShared(&s_lock);
 
-            if (out.leaseMilliseconds > 0u)
-            {
-                const ULONGLONG now = GetTickCount64();
-                if (now < out.heartbeatTickMs || (now - out.heartbeatTickMs) > static_cast<ULONGLONG>(out.leaseMilliseconds))
-                {
-                    std::memset(&out, 0, sizeof(out));
-                    return false;
-                }
-            }
-
-            if (out.excludedCount > kMaxExcludedPaths)
-                out.excludedCount = static_cast<uint32_t>(kMaxExcludedPaths);
-            if (out.launcherCount > kMaxLauncherNames)
-                out.launcherCount = static_cast<uint32_t>(kMaxLauncherNames);
-            if (out.appRuleCount > kMaxAppRules)
-                out.appRuleCount = static_cast<uint32_t>(kMaxAppRules);
-
-            for (uint32_t i = 0; i < out.excludedCount; ++i)
-                out.excludedPaths[i][kExcludedPathChars - 1] = L'\0';
-            for (uint32_t i = 0; i < out.launcherCount; ++i)
-                out.launcherNames[i][kLauncherNameChars - 1] = L'\0';
-            for (uint32_t i = 0; i < out.appRuleCount; ++i)
-                out.appRules[i].target[kAppRuleTargetChars - 1] = L'\0';
-
-            if (!ValidateControlConfig(out.config))
-            {
-                std::memset(&out, 0, sizeof(out));
-                return false;
-            }
-
-            return true;
+        if (!readOk)
+        {
+            std::memset(&out, 0, sizeof(out));
+            return false;
         }
 
-        std::memset(&out, 0, sizeof(out));
-        return false;
+        if (out.magic != kGlobalPolicyMagic ||
+            out.version != kGlobalPolicyVersion ||
+            out.size != sizeof(GlobalSharedPolicy) ||
+            out.enabled == 0u)
+        {
+            std::memset(&out, 0, sizeof(out));
+            return false;
+        }
+
+        if (out.leaseMilliseconds > 0u)
+        {
+            const ULONGLONG now = GetTickCount64();
+            if (now < out.heartbeatTickMs || (now - out.heartbeatTickMs) > static_cast<ULONGLONG>(out.leaseMilliseconds))
+            {
+                std::memset(&out, 0, sizeof(out));
+                return false;
+            }
+        }
+
+        if (out.excludedCount > kMaxExcludedPaths)
+            out.excludedCount = static_cast<uint32_t>(kMaxExcludedPaths);
+        if (out.launcherCount > kMaxLauncherNames)
+            out.launcherCount = static_cast<uint32_t>(kMaxLauncherNames);
+        if (out.appRuleCount > kMaxAppRules)
+            out.appRuleCount = static_cast<uint32_t>(kMaxAppRules);
+
+        for (uint32_t i = 0; i < out.excludedCount; ++i)
+            out.excludedPaths[i][kExcludedPathChars - 1] = L'\0';
+        for (uint32_t i = 0; i < out.launcherCount; ++i)
+            out.launcherNames[i][kLauncherNameChars - 1] = L'\0';
+        for (uint32_t i = 0; i < out.appRuleCount; ++i)
+            out.appRules[i].target[kAppRuleTargetChars - 1] = L'\0';
+
+        if (!ValidateControlConfig(out.config))
+        {
+            std::memset(&out, 0, sizeof(out));
+            return false;
+        }
+
+        return true;
     }
 
     static inline bool ResolveProfileForPath(
@@ -381,19 +389,17 @@ private:
 #endif
     }
 
-    static inline const GlobalSharedPolicy* AcquireView(LPCWSTR mappingName) noexcept
+    static inline bool AcquireViewShared(LPCWSTR mappingName) noexcept
     {
         AcquireSRWLockShared(&s_lock);
-        const GlobalSharedPolicy* existing = s_view;
+        if (s_view)
+            return true;
         const ULONGLONG lastAttempt = s_lastOpenAttemptTick;
         ReleaseSRWLockShared(&s_lock);
 
-        if (existing)
-            return existing;
-
         const ULONGLONG now = GetTickCount64();
-        if (lastAttempt != 0ull && (now - lastAttempt) < 250ull)
-            return nullptr;
+        if (lastAttempt != 0ull && now >= lastAttempt && (now - lastAttempt) < 250ull)
+            return false;
 
         AcquireSRWLockExclusive(&s_lock);
         if (!s_view)
@@ -414,9 +420,13 @@ private:
                 }
             }
         }
-        existing = s_view;
         ReleaseSRWLockExclusive(&s_lock);
-        return existing;
+
+        AcquireSRWLockShared(&s_lock);
+        if (s_view)
+            return true;
+        ReleaseSRWLockShared(&s_lock);
+        return false;
     }
 
     static inline SRWLOCK s_lock = SRWLOCK_INIT;

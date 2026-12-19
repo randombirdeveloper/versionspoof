@@ -572,7 +572,8 @@ public:
         LPCWSTR dllPath,
         DWORD* outWin32Error = nullptr,
         PFN_CreateProcessW createProcessFn = nullptr,
-        const SpoofConfig* configuration = nullptr
+        const SpoofConfig* configuration = nullptr,
+        uint32_t leaseMilliseconds = 0u
     ) noexcept
     {
         if (outWin32Error)
@@ -585,28 +586,73 @@ public:
             return false;
         }
 
-        wchar_t encoded[sizeof(SpoofConfig) * 2 + 1] = {};
+        struct LocalWideHeapBuffer {
+            wchar_t* ptr;
+
+            explicit LocalWideHeapBuffer(size_t count) noexcept
+                : ptr(nullptr)
+            {
+                if (count > 0u && count <= (static_cast<size_t>(-1) / sizeof(wchar_t)))
+                {
+                    ptr = static_cast<wchar_t*>(HeapAlloc(GetProcessHeap(), HEAP_ZERO_MEMORY, count * sizeof(wchar_t)));
+                }
+            }
+
+            ~LocalWideHeapBuffer() noexcept
+            {
+                if (ptr)
+                {
+                    HeapFree(GetProcessHeap(), 0u, ptr);
+                    ptr = nullptr;
+                }
+            }
+
+            LocalWideHeapBuffer(const LocalWideHeapBuffer&) = delete;
+            LocalWideHeapBuffer& operator=(const LocalWideHeapBuffer&) = delete;
+        };
+
+        static constexpr size_t kEncodedCap = sizeof(SpoofConfig) * 2u + 1u;
+        static constexpr size_t kCmdLineCap = 16000u;
+        LocalWideHeapBuffer encodedBuf(kEncodedCap);
+        LocalWideHeapBuffer cmdLineBuf(kCmdLineCap);
+        if (!encodedBuf.ptr || !cmdLineBuf.ptr)
+        {
+            if (outWin32Error)
+                *outWin32Error = ERROR_OUTOFMEMORY;
+            return false;
+        }
+
         if (configuration)
         {
             const auto* bytes = reinterpret_cast<const unsigned char*>(configuration);
             constexpr wchar_t digits[] = L"0123456789abcdef";
             for (size_t i = 0; i < sizeof(SpoofConfig); ++i)
             {
-                encoded[i * 2] = digits[bytes[i] >> 4];
-                encoded[i * 2 + 1] = digits[bytes[i] & 15];
+                encodedBuf.ptr[i * 2] = digits[bytes[i] >> 4];
+                encodedBuf.ptr[i * 2 + 1] = digits[bytes[i] & 15];
             }
         }
-        wchar_t cmdLine[16000] = {};
-        const int written = swprintf(
-            cmdLine,
-            ARRAYSIZE(cmdLine),
-            L"\"%ls\" --pid %lu --dll \"%ls\" --config \"%ls\"",
-            helperPath,
-            static_cast<unsigned long>(pid),
-            dllPath,
-            encoded
-        );
-        if (written <= 0 || static_cast<size_t>(written) >= ARRAYSIZE(cmdLine))
+        const int written = (leaseMilliseconds > 0u)
+            ? swprintf(
+                cmdLineBuf.ptr,
+                kCmdLineCap,
+                L"\"%ls\" --pid %lu --dll \"%ls\" --config \"%ls\" --lease %lu",
+                helperPath,
+                static_cast<unsigned long>(pid),
+                dllPath,
+                encodedBuf.ptr,
+                static_cast<unsigned long>(leaseMilliseconds)
+            )
+            : swprintf(
+                cmdLineBuf.ptr,
+                kCmdLineCap,
+                L"\"%ls\" --pid %lu --dll \"%ls\" --config \"%ls\"",
+                helperPath,
+                static_cast<unsigned long>(pid),
+                dllPath,
+                encodedBuf.ptr
+            );
+        if (written <= 0 || static_cast<size_t>(written) >= kCmdLineCap)
         {
             if (outWin32Error)
                 *outWin32Error = ERROR_INSUFFICIENT_BUFFER;
@@ -620,7 +666,7 @@ public:
         PFN_CreateProcessW fn = createProcessFn ? createProcessFn : &CreateProcessW;
         if (!fn(
                 helperPath,
-                cmdLine,
+                cmdLineBuf.ptr,
                 nullptr,
                 nullptr,
                 FALSE,

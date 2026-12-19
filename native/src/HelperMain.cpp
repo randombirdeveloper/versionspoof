@@ -12,6 +12,7 @@ struct HelperArgs {
     unsigned long long created;
     bool workerMode;
     wchar_t pipeName[260];
+    uint32_t leaseMilliseconds;
 };
 
 template <typename T>
@@ -412,29 +413,53 @@ int RunIfeoLauncher(LPCWSTR remainder) noexcept
             const uint32_t targetArch = vspoof::ProcessInjector::DetectProcessArchitecture(pi.hProcess);
             if (targetArch == 64u || targetArch == 32u)
             {
+                DWORD targetSession = 0u;
+                const bool sessionAllowed =
+                    ProcessIdToSessionId(pi.dwProcessId, &targetSession) &&
+                    targetSession != 0u &&
+                    (policy.targetSessionId <= 0 || static_cast<int32_t>(targetSession) == policy.targetSessionId);
                 wchar_t targetPath[1024] = {};
                 DWORD mitigationErr = ERROR_SUCCESS;
-                if (vspoof::ProcessInjector::QueryProcessImagePath(pi.hProcess, targetPath, ARRAYSIZE(targetPath)) &&
+                if (sessionAllowed &&
+                    vspoof::ProcessInjector::QueryProcessImagePath(pi.hProcess, targetPath, ARRAYSIZE(targetPath)) &&
                     !vspoof::GlobalPolicyReader::IsVersionSpoofBinary(policy, targetPath) &&
                     !vspoof::GlobalPolicyReader::IsExcludedPath(policy, targetPath) &&
-                    (!vspoof::GlobalPolicyReader::IsInWindowsDirectory(targetPath) ||
-                     vspoof::GlobalPolicyReader::IsAllowedWindowsTool(targetPath)) &&
-                    !vspoof::ProcessInjector::IsMitigationBlocked(pi.hProcess, mitigationErr))
+                    !vspoof::ProcessInjector::IsMitigationBlocked(pi.hProcess, mitigationErr) &&
+                    !vspoof::ProcessInjector::IsSandboxedProcess(pi.hProcess))
                 {
                     vspoof::SpoofConfig childCfg = {};
-                    if (vspoof::GlobalPolicyReader::ResolveProfileForPath(policy, targetPath, childCfg))
+                    bool shouldInject = false;
+                    if (vspoof::GlobalPolicyReader::IsLauncherExecutable(policy, targetPath))
                     {
-                        if (childCfg.hook64Path[0] == L'\0')
-                            vspoof::StringUtils::CopyWideTruncated(childCfg.hook64Path, ARRAYSIZE(childCfg.hook64Path), policy.config.hook64Path);
-                        if (childCfg.hook32Path[0] == L'\0')
-                            vspoof::StringUtils::CopyWideTruncated(childCfg.hook32Path, ARRAYSIZE(childCfg.hook32Path), policy.config.hook32Path);
-                        if (childCfg.helper64Path[0] == L'\0')
-                            vspoof::StringUtils::CopyWideTruncated(childCfg.helper64Path, ARRAYSIZE(childCfg.helper64Path), policy.config.helper64Path);
-                        if (childCfg.helper32Path[0] == L'\0')
-                            vspoof::StringUtils::CopyWideTruncated(childCfg.helper32Path, ARRAYSIZE(childCfg.helper32Path), policy.config.helper32Path);
+                        childCfg = policy.config;
                         childCfg.active = true;
-                        childCfg.flags = (childCfg.flags | static_cast<uint32_t>(vspoof::SpoofFlags::PropagateToChildren))
-                            & ~static_cast<uint32_t>(vspoof::SpoofFlags::MonitorChildrenOnly);
+                        childCfg.flags = static_cast<uint32_t>(
+                            vspoof::SpoofFlags::MonitorChildrenOnly | vspoof::SpoofFlags::PropagateToChildren
+                        );
+                        shouldInject = true;
+                    }
+                    else if (!vspoof::GlobalPolicyReader::IsInWindowsDirectory(targetPath) ||
+                             vspoof::GlobalPolicyReader::IsAllowedWindowsTool(targetPath))
+                    {
+                        if (vspoof::GlobalPolicyReader::ResolveProfileForPath(policy, targetPath, childCfg))
+                        {
+                            if (childCfg.hook64Path[0] == L'\0')
+                                vspoof::StringUtils::CopyWideTruncated(childCfg.hook64Path, ARRAYSIZE(childCfg.hook64Path), policy.config.hook64Path);
+                            if (childCfg.hook32Path[0] == L'\0')
+                                vspoof::StringUtils::CopyWideTruncated(childCfg.hook32Path, ARRAYSIZE(childCfg.hook32Path), policy.config.hook32Path);
+                            if (childCfg.helper64Path[0] == L'\0')
+                                vspoof::StringUtils::CopyWideTruncated(childCfg.helper64Path, ARRAYSIZE(childCfg.helper64Path), policy.config.helper64Path);
+                            if (childCfg.helper32Path[0] == L'\0')
+                                vspoof::StringUtils::CopyWideTruncated(childCfg.helper32Path, ARRAYSIZE(childCfg.helper32Path), policy.config.helper32Path);
+                            childCfg.active = true;
+                            childCfg.flags = (childCfg.flags | static_cast<uint32_t>(vspoof::SpoofFlags::PropagateToChildren))
+                                & ~static_cast<uint32_t>(vspoof::SpoofFlags::MonitorChildrenOnly);
+                            shouldInject = true;
+                        }
+                    }
+
+                    if (shouldInject)
+                    {
                         LPCWSTR dllPath = (targetArch == 64u) ? childCfg.hook64Path : childCfg.hook32Path;
                         if (dllPath && *dllPath)
                         {
@@ -460,7 +485,8 @@ int RunIfeoLauncher(LPCWSTR remainder) noexcept
                                         dllPath,
                                         &injectErr,
                                         nullptr,
-                                        &childCfg
+                                        &childCfg,
+                                        policy.leaseMilliseconds
                                     );
                                 }
                             }
@@ -568,6 +594,19 @@ bool ParseArgs(LPCWSTR cmdLine, HelperArgs& args) noexcept
             if (!NextToken(cursor, args.dllPath, ARRAYSIZE(args.dllPath)))
                 return false;
         }
+        else if (_wcsicmp(tok, L"--lease") == 0)
+        {
+            wchar_t val[32] = {};
+            if (!NextToken(cursor, val, ARRAYSIZE(val)))
+                return false;
+            if (val[0] < L'0' || val[0] > L'9')
+                return false;
+            wchar_t* endPtr = nullptr;
+            const unsigned long parsed = wcstoul(val, &endPtr, 10);
+            if (endPtr == val || *endPtr != L'\0' || parsed > 300000ul)
+                return false;
+            args.leaseMilliseconds = static_cast<uint32_t>(parsed);
+        }
     }
 
     if (args.workerMode)
@@ -659,7 +698,13 @@ int WINAPI wWinMain(HINSTANCE hInstance, HINSTANCE hPrevInstance, PWSTR lpCmdLin
     DWORD injectErr = ERROR_SUCCESS;
     bool ok = false;
     if (args.operation == vspoof::HookOperation::Apply)
-        ok = vspoof::ProcessInjector::InjectDllSameArch(hProcess, args.dllPath, &injectErr, args.hasConfig ? &args.config : nullptr);
+        ok = vspoof::ProcessInjector::InjectDllSameArch(
+            hProcess,
+            args.dllPath,
+            &injectErr,
+            args.hasConfig ? &args.config : nullptr,
+            args.leaseMilliseconds
+        );
     else
     {
         vspoof::HookControlRequest request = {};

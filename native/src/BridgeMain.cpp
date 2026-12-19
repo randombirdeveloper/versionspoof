@@ -256,10 +256,12 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
     NativeLaunchResult* result
 )
 {
-    if (result)
+    try
     {
-        std::memset(result, 0, sizeof(*result));
-    }
+        if (result)
+        {
+            std::memset(result, 0, sizeof(*result));
+        }
 
     if (!config || !result || config->structSize != sizeof(NativeLaunchConfig) ||
         config->targetPath[0] == L'\0')
@@ -392,4 +394,13 @@ extern "C" __declspec(dllexport) int32_t __stdcall VsLaunchProcess(
     result->success = 1;
     result->win32Error = ERROR_SUCCESS;
     return 1;
+    }
+    catch (...)
+    {
+        if (result)
+        {
+            result->win32Error = ERROR_OUTOFMEMORY;
+        }
+        return 0;
+    }
 }

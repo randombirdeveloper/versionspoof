@@ -8,6 +8,8 @@
 #include "WmiHooks.hpp"
 #include <MinHook.h>
 
+BOOL WINAPI DllMain(HINSTANCE hinstDLL, DWORD fdwReason, LPVOID lpvReserved);
+
 namespace vspoof {
 
 class HookController {
@@ -49,53 +51,79 @@ public:
                         error = ERROR_DLL_INIT_FAILED;
                     else
                     {
-                        s_minHookInitialized = true;
-                        s_installedFlags = cfg.flags;
-                        if (cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+                        HMODULE pinnedSelf = nullptr;
+                        if (!GetModuleHandleExW(
+                                GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                                reinterpret_cast<LPCWSTR>(&DllMain),
+                                &pinnedSelf))
                         {
-                            if (!ChildProcessHooks::Install())
-                                error = ERROR_DLL_INIT_FAILED;
+                            const DWORD pinErr = GetLastError();
+                            MH_Uninitialize();
+                            error = pinErr ? pinErr : ERROR_DLL_INIT_FAILED;
                         }
                         else
                         {
-                            OsVersionHooks::Install(cfg);
-                            if (!WmiHooks::Install())
-                                error = ERROR_DLL_INIT_FAILED;
-                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofRegistry) && !RegistryHooks::Install())
-                                error = ERROR_DLL_INIT_FAILED;
-                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
-                                FileVersionHooks::Install();
-                            if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
-                                error = ERROR_DLL_INIT_FAILED;
-                        }
-                        if (error == ERROR_SUCCESS)
-                        {
-                            if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK)
-                                s_hooksEnabled = true;
+                            s_minHookInitialized = true;
+                            s_installedFlags = cfg.flags;
+                            if (cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+                            {
+                                if (!ChildProcessHooks::Install())
+                                    error = ERROR_DLL_INIT_FAILED;
+                            }
                             else
-                                error = ERROR_DLL_INIT_FAILED;
-                        }
-                        if (error != ERROR_SUCCESS)
-                        {
-                            MH_DisableHook(MH_ALL_HOOKS);
-                            MH_Uninitialize();
-                            FileVersionHooks::ClearTrackedBlocks();
-                            OsVersionHooks::Cleanup();
-                            RegistryHooks::Cleanup();
-                            ChildProcessHooks::Cleanup();
-                            WmiHooks::Cleanup();
-                            s_hooksEnabled = false;
-                            s_minHookInitialized = false;
-                            s_installedFlags = 0u;
+                            {
+                                OsVersionHooks::Install(cfg);
+                                if (!WmiHooks::Install())
+                                    error = ERROR_DLL_INIT_FAILED;
+                                if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofRegistry) && !RegistryHooks::Install())
+                                    error = ERROR_DLL_INIT_FAILED;
+                                if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::SpoofSystemFiles))
+                                    FileVersionHooks::Install();
+                                if (error == ERROR_SUCCESS && cfg.HasFlag(SpoofFlags::PropagateToChildren) && !ChildProcessHooks::Install())
+                                    error = ERROR_DLL_INIT_FAILED;
+                            }
+                            if (error == ERROR_SUCCESS)
+                            {
+                                if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK)
+                                {
+                                    s_hooksEnabled = true;
+                                    if (!cfg.HasFlag(SpoofFlags::MonitorChildrenOnly))
+                                        WmiHooks::SetDynamicAttachAllowed(true);
+                                }
+                                else
+                                {
+                                    error = ERROR_DLL_INIT_FAILED;
+                                }
+                            }
+                            if (error != ERROR_SUCCESS)
+                            {
+                                WmiHooks::SetDynamicAttachAllowed(false);
+                                MH_DisableHook(MH_ALL_HOOKS);
+                                MH_Uninitialize();
+                                FileVersionHooks::ClearTrackedBlocks();
+                                OsVersionHooks::Cleanup();
+                                RegistryHooks::Cleanup();
+                                ChildProcessHooks::Cleanup();
+                                WmiHooks::Cleanup();
+                                s_hooksEnabled = false;
+                                s_minHookInitialized = false;
+                                s_installedFlags = 0u;
+                            }
                         }
                     }
                 }
                 else if (!s_hooksEnabled)
                 {
                     if (MH_EnableHook(MH_ALL_HOOKS) == MH_OK)
+                    {
                         s_hooksEnabled = true;
+                        if ((s_installedFlags & static_cast<uint32_t>(SpoofFlags::MonitorChildrenOnly)) == 0u)
+                            WmiHooks::SetDynamicAttachAllowed(true);
+                    }
                     else
+                    {
                         error = ERROR_DLL_INIT_FAILED;
+                    }
                 }
                 if (error == ERROR_SUCCESS)
                 {
@@ -133,6 +161,7 @@ public:
             PebSpoofer::Restore();
             if (s_minHookInitialized && s_hooksEnabled)
             {
+                WmiHooks::SetDynamicAttachAllowed(false);
                 MH_DisableHook(MH_ALL_HOOKS);
                 s_hooksEnabled = false;
             }
@@ -169,6 +198,7 @@ public:
 
         if (s_minHookInitialized)
         {
+            WmiHooks::SetDynamicAttachAllowed(false);
             MH_DisableHook(MH_ALL_HOOKS);
             MH_Uninitialize();
             FileVersionHooks::ClearTrackedBlocks();

@@ -192,14 +192,14 @@ private:
 
         uint64_t createdTime = 0ull;
         ProcessInjector::QueryProcessCreatedTime(processHandle, createdTime);
-        const ULONGLONG now = GetTickCount64();
 
         AcquireSRWLockExclusive(&s_pendingLock);
+        const ULONGLONG now = GetTickCount64();
         size_t targetSlot = kMaxPendingSuspended;
         uint32_t activeCount = 0u;
         for (size_t i = 0; i < kMaxPendingSuspended; ++i)
         {
-            if (s_pending[i].occupied && (now - s_pending[i].addedTick) > kPendingExpiryMs)
+            if (s_pending[i].occupied && now >= s_pending[i].addedTick && (now - s_pending[i].addedTick) > kPendingExpiryMs)
             {
                 s_pending[i] = {};
             }
@@ -242,16 +242,16 @@ private:
         if (!threadHandle)
             return false;
 
-        const ULONGLONG now = GetTickCount64();
         bool found = false;
 
         AcquireSRWLockExclusive(&s_pendingLock);
+        const ULONGLONG now = GetTickCount64();
         uint32_t activeCount = 0u;
         for (size_t i = 0; i < kMaxPendingSuspended; ++i)
         {
             if (!s_pending[i].occupied)
                 continue;
-            if ((now - s_pending[i].addedTick) > kPendingExpiryMs)
+            if (now >= s_pending[i].addedTick && (now - s_pending[i].addedTick) > kPendingExpiryMs)
             {
                 s_pending[i] = {};
                 continue;
@@ -579,7 +579,8 @@ private:
                     dllPath,
                     &helperErr,
                     GetRawCreateProcessW(),
-                    &childCfg
+                    &childCfg,
+                    policy.leaseMilliseconds
                 );
             }
         }

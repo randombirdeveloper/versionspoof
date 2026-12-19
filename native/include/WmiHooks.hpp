@@ -41,20 +41,34 @@ public:
         return true;
     }
 
+    static inline void SetDynamicAttachAllowed(bool allowed) noexcept
+    {
+        s_dynamicAttachAllowed.store(allowed, std::memory_order_release);
+        OsVersionHooks::SetDynamicAttachAllowed(allowed);
+        if (!allowed)
+        {
+            AcquireSRWLockExclusive(&s_attachLock);
+            ReleaseSRWLockExclusive(&s_attachLock);
+        }
+    }
+
     static inline void Cleanup() noexcept
     {
+        s_dynamicAttachAllowed.store(false, std::memory_order_release);
+        AcquireSRWLockExclusive(&s_attachLock);
         if (s_tlsSlot != TLS_OUT_OF_INDEXES)
         {
             TlsFree(s_tlsSlot);
             s_tlsSlot = TLS_OUT_OF_INDEXES;
         }
         s_fastproxHooked.store(false, std::memory_order_release);
-        s_fastproxModule = nullptr;
+        s_fastproxModule.store(nullptr, std::memory_order_release);
         s_fastproxGetTarget = nullptr;
         s_fastproxNextTarget = nullptr;
         s_loadLibraryExWOrig = nullptr;
         s_wbemGetOrig = nullptr;
         s_wbemNextOrig = nullptr;
+        ReleaseSRWLockExclusive(&s_attachLock);
     }
 
 private:
@@ -74,9 +88,22 @@ private:
     static constexpr LPCSTR kWbemNextSymbol = "?Next@CWbemObject@@UAGJJPAPAGPAUtagVARIANT@@PAJ2@Z";
 #endif
 
+    static inline bool PinModuleForAddress(LPVOID targetAddr) noexcept
+    {
+        if (!targetAddr)
+            return false;
+        HMODULE pinned = nullptr;
+        return GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+            reinterpret_cast<LPCWSTR>(targetAddr),
+            &pinned
+        ) != FALSE;
+    }
+
     static inline SRWLOCK s_attachLock = SRWLOCK_INIT;
+    static inline std::atomic<bool> s_dynamicAttachAllowed{false};
     static inline std::atomic<bool> s_fastproxHooked{false};
-    static inline HMODULE s_fastproxModule = nullptr;
+    static inline std::atomic<HMODULE> s_fastproxModule{nullptr};
     static inline LPVOID s_fastproxGetTarget = nullptr;
     static inline LPVOID s_fastproxNextTarget = nullptr;
     static inline DWORD s_tlsSlot = TLS_OUT_OF_INDEXES;
@@ -363,52 +390,39 @@ private:
 
     static inline void TryAttachLoadedFastprox(bool enableImmediately) noexcept
     {
+        if (enableImmediately && !s_dynamicAttachAllowed.load(std::memory_order_acquire))
+            return;
+
         HMODULE hFastProx = GetModuleHandleW(L"fastprox.dll");
         if (!hFastProx)
-        {
-            AcquireSRWLockExclusive(&s_attachLock);
-            if (s_fastproxGetTarget)
-            {
-                MH_RemoveHook(s_fastproxGetTarget);
-                s_fastproxGetTarget = nullptr;
-            }
-            if (s_fastproxNextTarget)
-            {
-                MH_RemoveHook(s_fastproxNextTarget);
-                s_fastproxNextTarget = nullptr;
-            }
-            s_fastproxHooked.store(false, std::memory_order_release);
-            s_fastproxModule = nullptr;
-            ReleaseSRWLockExclusive(&s_attachLock);
             return;
-        }
 
-        if (s_fastproxHooked.load(std::memory_order_acquire) && s_fastproxModule == hFastProx)
+        if (s_fastproxHooked.load(std::memory_order_acquire) &&
+            s_fastproxModule.load(std::memory_order_acquire) == hFastProx)
+            return;
+
+        LPVOID pGet = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemGetSymbol));
+        LPVOID pNext = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemNextSymbol));
+        const bool canHookGet = pGet && PinModuleForAddress(pGet);
+        const bool canHookNext = pNext && PinModuleForAddress(pNext);
+        if (!canHookGet && !canHookNext)
             return;
 
         AcquireSRWLockExclusive(&s_attachLock);
-        if (!s_fastproxHooked.load(std::memory_order_relaxed) || s_fastproxModule != hFastProx)
+        if ((!enableImmediately || s_dynamicAttachAllowed.load(std::memory_order_acquire)) &&
+            (!s_fastproxHooked.load(std::memory_order_relaxed) ||
+             s_fastproxModule.load(std::memory_order_relaxed) != hFastProx))
         {
-            if (s_fastproxModule != hFastProx)
+            if (s_fastproxModule.load(std::memory_order_relaxed) != hFastProx)
             {
-                if (s_fastproxGetTarget)
-                {
-                    MH_RemoveHook(s_fastproxGetTarget);
-                    s_fastproxGetTarget = nullptr;
-                }
-                if (s_fastproxNextTarget)
-                {
-                    MH_RemoveHook(s_fastproxNextTarget);
-                    s_fastproxNextTarget = nullptr;
-                }
+                s_fastproxGetTarget = nullptr;
+                s_fastproxNextTarget = nullptr;
                 s_fastproxHooked.store(false, std::memory_order_release);
             }
 
-            LPVOID pGet = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemGetSymbol));
-            LPVOID pNext = reinterpret_cast<LPVOID>(GetProcAddress(hFastProx, kWbemNextSymbol));
             bool hookedAny = false;
 
-            if (pGet && MH_CreateHook(
+            if (canHookGet && MH_CreateHook(
                     pGet,
                     reinterpret_cast<LPVOID>(&WbemObjectGet_hook),
                     reinterpret_cast<LPVOID*>(&s_wbemGetOrig)) == MH_OK)
@@ -419,7 +433,7 @@ private:
                 hookedAny = true;
             }
 
-            if (pNext && MH_CreateHook(
+            if (canHookNext && MH_CreateHook(
                     pNext,
                     reinterpret_cast<LPVOID>(&WbemObjectNext_hook),
                     reinterpret_cast<LPVOID*>(&s_wbemNextOrig)) == MH_OK)
@@ -432,7 +446,7 @@ private:
 
             if (hookedAny)
             {
-                s_fastproxModule = hFastProx;
+                s_fastproxModule.store(hFastProx, std::memory_order_release);
                 s_fastproxHooked.store(true, std::memory_order_release);
             }
         }
@@ -445,7 +459,7 @@ private:
             ? s_loadLibraryExWOrig(lpLibFileName, hFile, dwFlags)
             : nullptr;
         const DWORD lastErr = GetLastError();
-        if (hMod)
+        if (hMod && s_dynamicAttachAllowed.load(std::memory_order_acquire))
         {
             TryAttachLoadedFastprox(true);
             OsVersionHooks::TryAttachBranding(true);
